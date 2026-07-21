@@ -14,15 +14,112 @@
 
 #include "bpl_cfg_helper.h"
 #include "bpl_cfg_uci.h"
+#include "bpl_cfg_wifi_utils.h"
 
 #include <bcl/beerocks_string_utils.h>
 #include <mapf/common/logger.h>
 #include <mapf/common/utils.h>
 
+#include <sstream>
+#include <utility>
+
 using namespace mapf;
 
 namespace beerocks {
 namespace bpl {
+
+static bool same_bss_profile(const son::wireless_utils::sBssInfoConf &lhs,
+                             const son::wireless_utils::sBssInfoConf &rhs)
+{
+    return lhs.ssid == rhs.ssid && lhs.authentication_type == rhs.authentication_type &&
+           lhs.encryption_type == rhs.encryption_type && lhs.network_key == rhs.network_key &&
+           lhs.fronthaul == rhs.fronthaul && lhs.backhaul == rhs.backhaul;
+}
+
+static void
+add_or_merge_bss_profile(std::list<son::wireless_utils::sBssInfoConf> &wireless_settings,
+                         son::wireless_utils::sBssInfoConf configuration)
+{
+    for (auto &existing : wireless_settings) {
+        if (!same_bss_profile(existing, configuration)) {
+            continue;
+        }
+        existing.operating_class.splice(existing.operating_class.end(),
+                                        configuration.operating_class);
+        existing.operating_class.sort();
+        existing.operating_class.unique();
+        return;
+    }
+    wireless_settings.push_back(std::move(configuration));
+}
+
+static bool
+bpl_cfg_get_explicit_bss_profiles(std::list<son::wireless_utils::sBssInfoConf> &wireless_settings)
+{
+    std::vector<std::string> sections;
+    if (!uci_get_all_sections("prplmesh", "bss_profile", sections)) {
+        LOG(ERROR) << "No explicit prplmesh bss_profile sections found";
+        return false;
+    }
+
+    for (const auto &section_name : sections) {
+        OptionsUnorderedMap options;
+        if (!uci_get_section("prplmesh", "bss_profile", section_name, options)) {
+            LOG(ERROR) << "Failed to read explicit BSS profile " << section_name;
+            return false;
+        }
+
+        son::wireless_utils::sBssInfoConf configuration{};
+        configuration.ssid        = options["ssid"];
+        configuration.network_key = options["key"];
+        // An absent encryption option must not silently fall back to an
+        // open network; intentionally open profiles say 'none' explicitly.
+        if (options["encryption"].empty()) {
+            LOG(ERROR) << "Missing encryption in explicit BSS profile " << section_name;
+            return false;
+        }
+        configuration.authentication_type =
+            wifi_cfg_utils::authentication_from_uci(options["encryption"]);
+        configuration.encryption_type = wifi_cfg_utils::encryption_from_uci(options["encryption"]);
+        configuration.fronthaul       = wifi_cfg_utils::parse_bool(options["fronthaul"], true);
+        configuration.backhaul        = wifi_cfg_utils::parse_bool(options["backhaul"], false);
+
+        std::istringstream bands(options["bands"]);
+        std::string band;
+        while (bands >> band) {
+            if (!wifi_cfg_utils::append_operating_classes(band, configuration.operating_class)) {
+                LOG(ERROR) << "Invalid band '" << band << "' in BSS profile " << section_name;
+                return false;
+            }
+        }
+
+        if (configuration.ssid.empty() || configuration.operating_class.empty() ||
+            configuration.authentication_type == WSC::eWscAuth::WSC_AUTH_INVALID ||
+            configuration.encryption_type == WSC::eWscEncr::WSC_ENCR_INVALID) {
+            LOG(ERROR) << "Incomplete or invalid explicit BSS profile " << section_name;
+            return false;
+        }
+
+        if (configuration.authentication_type != WSC::eWscAuth::WSC_AUTH_OPEN) {
+            const std::string &key = configuration.network_key;
+            bool valid_key         = key.length() >= 8 && key.length() <= 64;
+            if (valid_key && key.length() == 64) {
+                // 64 characters mean a raw PSK, which is hexadecimal only;
+                // passphrases are limited to 8..63 characters.
+                valid_key = key.find_first_not_of("0123456789abcdefABCDEF") == std::string::npos;
+            }
+            if (!valid_key) {
+                LOG(ERROR) << "Missing or invalid key in secured explicit BSS profile "
+                           << section_name;
+                return false;
+            }
+        }
+
+        add_or_merge_bss_profile(wireless_settings, std::move(configuration));
+    }
+
+    return !wireless_settings.empty();
+}
 
 static bool bpl_cfg_get_bss_configuration(const std::string &section_name,
                                           son::wireless_utils::sBssInfoConf &configuration)
@@ -36,38 +133,9 @@ static bool bpl_cfg_get_bss_configuration(const std::string &section_name,
     // Fill in wireless credentials from option values read from UCI configuration.
     configuration.ssid = options["ssid"];
 
-    auto starts_with = [](const std::string &prefix, const std::string &value) {
-        return (value.compare(0, prefix.size(), prefix) == 0);
-    };
-
-    auto contains = [](const std::string &substring, const std::string &value) {
-        return (value.find(substring) != std::string::npos);
-    };
-
-    auto get_authentication_type = [&](const std::string &encryption) {
-        if ("none" == encryption || encryption.empty()) {
-            return WSC::eWscAuth::WSC_AUTH_OPEN;
-        } else if (starts_with("psk2", encryption)) {
-            return WSC::eWscAuth::WSC_AUTH_WPA2PSK;
-        } else if ("sae" == encryption) {
-            return WSC::eWscAuth::WSC_AUTH_SAE;
-        }
-        return WSC::eWscAuth::WSC_AUTH_INVALID;
-    };
-    configuration.authentication_type = get_authentication_type(options["encryption"]);
-
-    auto get_encryption_type = [&](const std::string &encryption) {
-        if ("none" == encryption || encryption.empty()) {
-            return WSC::eWscEncr::WSC_ENCR_NONE;
-        } else if (contains("+tkip", encryption)) {
-            return WSC::eWscEncr::WSC_ENCR_TKIP;
-        } else if (("psk2" == encryption) || ("sae" == encryption) ||
-                   contains("+aes", encryption) || contains("+ccmp", encryption)) {
-            return WSC::eWscEncr::WSC_ENCR_AES;
-        }
-        return WSC::eWscEncr::WSC_ENCR_INVALID;
-    };
-    configuration.encryption_type = get_encryption_type(options["encryption"]);
+    configuration.authentication_type =
+        wifi_cfg_utils::authentication_from_uci(options["encryption"]);
+    configuration.encryption_type = wifi_cfg_utils::encryption_from_uci(options["encryption"]);
 
     configuration.network_key = options["key"];
 
@@ -128,8 +196,8 @@ int cfg_get_wifi_params(const std::string &iface, struct BPL_WLAN_PARAMS *wlan_p
     cfg_uci_get_wireless_bool(TYPE_RADIO, iface.c_str(), "disabled", &disabled);
     wlan_params->enabled = !disabled;
 
-    if (cfg_uci_get_wireless_bool(TYPE_RADIO, iface, "sub_band_dfs", &wlan_params->sub_band_dfs) ==
-        RETURN_ERR) {
+    if (cfg_uci_get_wireless_bool(TYPE_RADIO, iface.c_str(), "sub_band_dfs",
+                                  &wlan_params->sub_band_dfs) == RETURN_ERR) {
         // Failed to find "sub_band_dfs", set to to default value.
         wlan_params->sub_band_dfs = false;
     }
@@ -143,7 +211,7 @@ int cfg_get_wifi_params(const std::string &iface, struct BPL_WLAN_PARAMS *wlan_p
 
     // country code
     char alpha_2[MAX_UCI_BUF_LEN] = {0};
-    cfg_uci_get_wireless_from_ifname(TYPE_RADIO, iface, "country", alpha_2);
+    cfg_uci_get_wireless_from_ifname(TYPE_RADIO, iface.c_str(), "country", alpha_2);
 
     wlan_params->country_code[0] = alpha_2[0];
     wlan_params->country_code[1] = alpha_2[1];
@@ -159,6 +227,15 @@ int cfg_get_wifi_universal_index(const std::string &iface, int &index)
 
 bool bpl_cfg_get_wireless_settings(std::list<son::wireless_utils::sBssInfoConf> &wireless_settings)
 {
+    int use_explicit_profiles = 0;
+    if (cfg_get_prplmesh_param_int_default("use_explicit_bss_profiles", &use_explicit_profiles,
+                                           0) != RETURN_OK) {
+        return false;
+    }
+    if (use_explicit_profiles != 0) {
+        return bpl_cfg_get_explicit_bss_profiles(wireless_settings);
+    }
+
     // Get all "wireless.wifi-iface" section names in UCI configuration
     const std::string package_name = "wireless";
     const std::string section_type = "wifi-iface";
@@ -233,7 +310,7 @@ bool bpl_cfg_get_wireless_settings(std::list<son::wireless_utils::sBssInfoConf> 
             continue;
         }
 
-        son::wireless_utils::sBssInfoConf configuration;
+        son::wireless_utils::sBssInfoConf configuration{};
         if (!bpl_cfg_get_bss_configuration(section_name, configuration)) {
             LOG(DEBUG) << "Failed to get SSID and WiFi credentials from section " << section_name;
             continue;
@@ -257,13 +334,11 @@ bool bpl_cfg_get_wireless_settings(std::list<son::wireless_utils::sBssInfoConf> 
             continue;
         }
 
-        // Option "hwmode" in device section selects the wireless protocol to use, possible values
-        // are 11b, 11g, and 11a.
+        // Modern OpenWrt uses option "band". Fall back to legacy "hwmode".
+        std::string band;
+        uci_get_option(package_name, "wifi-device", device, "band", band);
         std::string hwmode;
-        if (!uci_get_option(package_name, "wifi-device", device, "hwmode", hwmode)) {
-            LOG(DEBUG) << "Failed to get 'hwmode' from section " << device;
-            continue;
-        }
+        uci_get_option(package_name, "wifi-device", device, "hwmode", hwmode);
 
         // The mode used by upstream hostapd (11b, 11g, 11n, 11ac, 11ax) is governed by several parameters in
         // the configuration file. However, as explained in the comment below from hostapd.conf, the
@@ -280,17 +355,11 @@ bool bpl_cfg_get_wireless_settings(std::list<son::wireless_utils::sBssInfoConf> 
         //
         // For MaxLinear's devices, by default '11bgnax' is used for 2.4Ghz bands, and '11anacax' is
         // used for 5Ghz bands (see 'files/scripts/lib/netifd/wireless/mac80211.sh' in the swpal package).
-        if (hwmode.empty() || (hwmode == "11b") || (hwmode == "11g") || hwmode == "11bgnax") {
-            configuration.operating_class.splice(
-                configuration.operating_class.end(),
-                son::wireless_utils::string_to_wsc_oper_class("24g"));
-        } else if (hwmode == "11a" || hwmode == "11anacax") {
-            configuration.operating_class.splice(
-                configuration.operating_class.end(),
-                son::wireless_utils::string_to_wsc_oper_class("5g"));
-        } else {
+        const auto band_or_hwmode = band.empty() ? hwmode : band;
+        if (!wifi_cfg_utils::append_operating_classes(band_or_hwmode,
+                                                      configuration.operating_class)) {
             LOG(DEBUG) << "Failed to get frequency band for SSID " << configuration.ssid
-                       << " from hwmode " << hwmode;
+                       << " from band/hwmode " << band_or_hwmode;
             continue;
         }
 
@@ -332,10 +401,10 @@ bool bpl_cfg_get_wireless_settings(std::list<son::wireless_utils::sBssInfoConf> 
             }
         }
 
-        wireless_settings.push_back(configuration);
-
         LOG(DEBUG) << "Configuration added for SSID " << configuration.ssid
-                   << " (hwmode = " << hwmode << ")";
+                   << " (band/hwmode = " << band_or_hwmode << ")";
+
+        add_or_merge_bss_profile(wireless_settings, std::move(configuration));
     }
 
     return true;
@@ -346,7 +415,7 @@ bool bpl_cfg_get_wifi_credentials(const std::string &iface,
 {
     // Find the "wireless.wifi-iface" section in UCI configuration for the given interface
     std::string section_name;
-    if (!uci_find_section_by_option("wireless", "wifi-iface", "ifname", iface, section_name)) {
+    if (!cfg_get_prplmesh_wireless_section(iface, section_name)) {
         LOG(ERROR) << "Failed to find configuration section for interface " << iface;
         return false;
     }
@@ -436,18 +505,17 @@ int cfg_get_sta_iface(const std::string &iface, std::string &sta_iface)
 
 int cfg_get_hostap_iface(int32_t radio_num, std::string &hostap_iface)
 {
-    if (!hostap_iface) {
-        MAPF_ERR("cfg_get_hostap_iface: invalid input: hostap_iface is NULL");
-        return RETURN_ERR;
-    }
-
     if (radio_num < 0) {
         MAPF_ERR("cfg_get_hostap_iface: invalid input: radio_num < 0");
         return RETURN_ERR;
     }
 
-    char iface_c_str[IFNAMSIZ];
-    auto result  = cfg_get_prplmesh_radio_param(radio_num, "hostap_iface", c_iface, IFNAMSIZ);
+    char iface_c_str[IFNAMSIZ] = {0};
+    auto result = cfg_get_prplmesh_radio_param(radio_num, "hostap_iface", iface_c_str, IFNAMSIZ);
+    if (result != RETURN_OK) {
+        hostap_iface.clear();
+        return result;
+    }
     hostap_iface = std::string(iface_c_str);
     return result;
 }
