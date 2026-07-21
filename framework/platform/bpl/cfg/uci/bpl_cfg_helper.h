@@ -26,6 +26,16 @@ namespace bpl {
 int cfg_get_prplmesh_hostapd_ifaces(std::unordered_map<std::string, std::string> &hostapd_ifaces);
 
 /**
+ * Resolve a runtime hostapd interface to its stock OpenWrt wifi-iface section.
+ *
+ * Modern OpenWrt normally omits the legacy wireless.*.ifname option. In that
+ * case the prplmesh wifi-device section may provide wireless_section (for
+ * example default_radio0). As a compatibility fallback, wireless_device or
+ * the prplmesh section name is matched against wireless.*.device.
+ */
+bool cfg_get_prplmesh_wireless_section(const std::string &iface, std::string &section_name);
+
+/**
  * Returns the value of requested param from DB
  *
  * @param [in] param prplmesh param key string

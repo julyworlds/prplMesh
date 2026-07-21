@@ -11,6 +11,7 @@
 
 #include "bpl_cfg_helper.h"
 #include "bpl_cfg_uci.h"
+#include "bpl_cfg_wifi_utils.h"
 
 #include <mapf/common/logger.h>
 #include <mapf/common/utils.h>
@@ -36,6 +37,52 @@ int cfg_get_prplmesh_hostapd_ifaces(std::unordered_map<std::string, std::string>
 {
     return cfg_uci_get_all_options_by_section_type((char *)"prplmesh", (char *)"wifi-device",
                                                    (char *)"hostap_iface", hostapd_ifaces);
+}
+
+bool cfg_get_prplmesh_wireless_section(const std::string &iface, std::string &section_name)
+{
+    section_name.clear();
+
+    // Keep compatibility with systems that still explicitly configure ifname.
+    if (uci_find_section_by_option("wireless", "wifi-iface", "ifname", iface, section_name) &&
+        !section_name.empty()) {
+        return true;
+    }
+
+    std::string prplmesh_radio;
+    if (!uci_find_section_by_option("prplmesh", "wifi-device", "hostap_iface", iface,
+                                    prplmesh_radio) ||
+        prplmesh_radio.empty()) {
+        return false;
+    }
+
+    if (uci_get_option("prplmesh", "wifi-device", prplmesh_radio, "wireless_section",
+                       section_name) &&
+        uci_section_exists("wireless", "wifi-iface", section_name)) {
+        return true;
+    }
+
+    std::string wireless_device;
+    if (!uci_get_option("prplmesh", "wifi-device", prplmesh_radio, "wireless_device",
+                        wireless_device)) {
+        wireless_device = prplmesh_radio;
+    }
+
+    std::vector<std::string> sections;
+    if (!uci_get_all_sections("wireless", "wifi-iface", sections)) {
+        return false;
+    }
+    std::vector<std::string> matching_sections;
+    for (const auto &candidate : sections) {
+        std::string device;
+        std::string mode;
+        if (uci_get_option("wireless", "wifi-iface", candidate, "device", device) &&
+            device == wireless_device &&
+            uci_get_option("wireless", "wifi-iface", candidate, "mode", mode) && mode == "ap") {
+            matching_sections.push_back(candidate);
+        }
+    }
+    return wifi_cfg_utils::select_unique_wireless_section(matching_sections, section_name);
 }
 
 int cfg_get_prplmesh_radio_param(int radio_id, const std::string &radio_param, char *buf,

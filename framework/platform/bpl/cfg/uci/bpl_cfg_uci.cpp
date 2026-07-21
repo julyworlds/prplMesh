@@ -8,6 +8,7 @@
 
 #include "bpl_cfg_uci.h"
 #include "../../common/utils/utils.h"
+#include "bpl_cfg_helper.h"
 #include <easylogging++.h>
 #include <mapf/common/utils.h>
 
@@ -127,6 +128,23 @@ int cfg_uci_get_wireless_from_ifname(enum paramType type, const char *interface_
 
         if (is_section_found) {
             break;
+        }
+    }
+
+    // Modern stock OpenWrt omits wireless.*.ifname. Resolve the runtime
+    // hostapd interface through the explicit prplmesh mapping first.
+    if (!is_section_found) {
+        std::string mapped_section;
+        if (cfg_get_prplmesh_wireless_section(interface_name, mapped_section)) {
+            uci_foreach_element(&p->sections, e)
+            {
+                s = uci_to_section(e);
+                if (!strncmp(s->type, "wifi-iface", MAX_UCI_BUF_LEN) &&
+                    mapped_section == s->e.name) {
+                    is_section_found = true;
+                    break;
+                }
+            }
         }
     }
 

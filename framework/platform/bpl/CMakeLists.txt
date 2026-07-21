@@ -88,19 +88,32 @@ if (TARGET_PLATFORM STREQUAL "openwrt")
         add_definitions(-DHAVE_C99)
         set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -std=c99")
 
-    # Other OpenWRT based platforms (e.g. Turris-Omnia or GL.iNet-B1300)
+    # Stock OpenWrt with native UCI/ubus and no Ambiorix/WHM dependencies.
     else()
 
-        file(GLOB_RECURSE bpl_platform_sources
-          ${MODULE_PATH}/arp/linux/*.c*
-          ${MODULE_PATH}/dhcp/luci_rpc/*.c*
-          ${MODULE_PATH}/db/uci/*.c*
-          ${MODULE_PATH}/cfg/dm/*.c*
-          ${MODULE_PATH}/cfg/vendor/*.c*
-          ${MODULE_PATH}/common/uci/*.c*
-          ${MODULE_PATH}/board/system_ubus/*.c*
-          ${MODULE_PATH}/service_prioritization/tc/service_prio_utils_tc.cpp
-        )
+        if (PRPLMESH_STOCK_OPENWRT_UCI)
+            file(GLOB_RECURSE bpl_platform_sources
+              ${MODULE_PATH}/arp/linux/*.c*
+              ${MODULE_PATH}/cfg/uci/*.c*
+              ${MODULE_PATH}/cfg/vendor/*.c*
+              ${MODULE_PATH}/common/uci/*.c*
+              ${MODULE_PATH}/db/uci/*.c*
+              ${MODULE_PATH}/dhcp/uci/*.c*
+              ${MODULE_PATH}/board/system_ubus/*.c*
+              ${MODULE_PATH}/service_prioritization/tc/service_prio_utils_tc.cpp
+            )
+        else()
+            file(GLOB_RECURSE bpl_platform_sources
+              ${MODULE_PATH}/arp/linux/*.c*
+              ${MODULE_PATH}/dhcp/luci_rpc/*.c*
+              ${MODULE_PATH}/db/uci/*.c*
+              ${MODULE_PATH}/cfg/dm/*.c*
+              ${MODULE_PATH}/cfg/vendor/*.c*
+              ${MODULE_PATH}/common/uci/*.c*
+              ${MODULE_PATH}/board/system_ubus/*.c*
+              ${MODULE_PATH}/service_prioritization/tc/service_prio_utils_tc.cpp
+            )
+        endif()
 
         find_package(ubus REQUIRED)
 
@@ -160,11 +173,13 @@ else()
 
 endif()
 
-find_package(amxb REQUIRED)
-find_package(amxc REQUIRED)
-find_package(amxd REQUIRED)
-find_package(amxp REQUIRED)
-list(APPEND BPL_LIBS amxb amxc amxd amxp)
+if (NOT PRPLMESH_STOCK_OPENWRT_UCI)
+    find_package(amxb REQUIRED)
+    find_package(amxc REQUIRED)
+    find_package(amxd REQUIRED)
+    find_package(amxp REQUIRED)
+    list(APPEND BPL_LIBS amxb amxc amxd amxp)
+endif()
 
 # BPL pwhm DM via wbapi
 if (USE_PRPLMESH_WHM)
@@ -209,7 +224,7 @@ if (USE_PRPLMESH_WHM)
     set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${WBAPI_SOCK}")
 
     list(APPEND BPL_LIBS wbapi)
-else ()
+elseif (NOT PRPLMESH_STOCK_OPENWRT_UCI)
     file(GLOB_RECURSE bpl_platform_sources
         ${MODULE_PATH}/*/linux/*.c*
 	    ${MODULE_PATH}/service_prioritization/dummy/service_prio_utils_dummy.c*
