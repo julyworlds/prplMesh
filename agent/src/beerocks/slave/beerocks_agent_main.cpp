@@ -729,6 +729,20 @@ int main(int argc, char *argv[])
             return 1;
         }
     }
+
+    // Stock OpenWrt can move the wired EasyMesh backhaul between bridges at
+    // runtime (for example from the management LAN to a dedicated SSID
+    // network).  Keep every agent component on the UCI-selected bridge rather
+    // than the static value shipped in beerocks_agent.conf.
+    std::string configured_bridge_iface;
+    if (beerocks::bpl::bpl_cfg_get_backhaul_wire_iface(configured_bridge_iface) &&
+        !configured_bridge_iface.empty()) {
+        beerocks_slave_conf.bridge_iface = configured_bridge_iface;
+    } else {
+        LOG(WARNING) << "Unable to read backhaul_wire_iface; using bridge_iface='"
+                     << beerocks_slave_conf.bridge_iface << "' from agent configuration";
+    }
+
     // beerocks system hang tester
     if (beerocks_slave_conf.enable_system_hang_test == "1") {
 

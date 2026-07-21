@@ -21,6 +21,8 @@ namespace bwl {
 class nl80211_socket : public nl_genl_socket {
 
 public:
+    using nl_genl_socket::send_receive_msg;
+
     /**
      * @brief Class destructor.
      */

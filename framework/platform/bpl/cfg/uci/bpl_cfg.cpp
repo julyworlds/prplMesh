@@ -16,13 +16,40 @@
 #include "bpl_cfg_uci.h"
 
 #include <bcl/beerocks_string_utils.h>
+#include <bcl/beerocks_version.h>
 #include <mapf/common/logger.h>
 #include <mapf/common/utils.h>
+
+#include <fstream>
 
 using namespace mapf;
 
 namespace beerocks {
 namespace bpl {
+
+static bool read_device_info_file(const char *path, std::string &value)
+{
+    std::ifstream input(path, std::ios::binary);
+    if (!input.good()) {
+        return false;
+    }
+
+    std::getline(input, value, '\0');
+    auto line_end = value.find_first_of("\r\n");
+    if (line_end != std::string::npos) {
+        value.erase(line_end);
+    }
+    while (!value.empty() && (value.back() == ' ' || value.back() == '\t')) {
+        value.pop_back();
+    }
+    auto first = value.find_first_not_of(" \t");
+    if (first == std::string::npos) {
+        value.clear();
+        return false;
+    }
+    value.erase(0, first);
+    return true;
+}
 
 bool bpl_cfg_get_agent_mac(std::string &agent_mac)
 {
@@ -174,8 +201,8 @@ int cfg_get_dcs_channel_pool(const BPL_WLAN_IFACE &iface,
         return RETURN_ERR;
     }
 
-    if (radio_num < 0) {
-        MAPF_ERR("invalid input: radio_num < 0");
+    if (iface.radio_num < 0) {
+        MAPF_ERR("invalid input: iface.radio_num < 0");
         return RETURN_ERR;
     }
 
@@ -1108,8 +1135,12 @@ bool get_controller_heartbeat_state_timeout_seconds(std::chrono::seconds &timeou
 
 bool cfg_get_private_bridge_iface(std::string &bridge_iface)
 {
+    if (bpl_cfg_get_backhaul_wire_iface(bridge_iface) && !bridge_iface.empty()) {
+        return true;
+    }
+
     bridge_iface = DEFAULT_PRIVATE_BRIDGE_IFACE;
-    return true;
+    return false;
 }
 
 bool cfg_get_guest_bridge_iface(std::string &bridge_iface)
@@ -1137,6 +1168,73 @@ bool cfg_get_traffic_separation_guest_vid(int &guest_vid)
 }
 
 bool cfg_commit_changes() { return uci_commit_changes("prplmesh"); }
+
+bool get_friendly_name(std::string &friendly_name)
+{
+    if (!read_device_info_file("/proc/sys/kernel/hostname", friendly_name)) {
+        return get_model_name(friendly_name);
+    }
+    return true;
+}
+
+bool get_serial_number(std::string &serial_number)
+{
+    if (!read_device_info_file("/sys/firmware/devicetree/base/serial-number", serial_number) &&
+        !read_device_info_file("/proc/device-tree/serial-number", serial_number) &&
+        !read_device_info_file("/tmp/sysinfo/board_name", serial_number)) {
+        serial_number = "openwrt-prplmesh";
+    }
+    return true;
+}
+
+bool get_software_version(std::string &software_version)
+{
+    software_version = beerocks::version::get_module_version();
+    return true;
+}
+
+bool get_manufacturer(std::string &manufacturer)
+{
+    if (!read_device_info_file("/tmp/sysinfo/board_name", manufacturer)) {
+        manufacturer = "OpenWrt";
+        return true;
+    }
+
+    auto separator = manufacturer.find(',');
+    if (separator != std::string::npos) {
+        manufacturer.erase(separator);
+    }
+    return true;
+}
+
+bool get_model_name(std::string &model_name)
+{
+    if (!read_device_info_file("/tmp/sysinfo/model", model_name)) {
+        model_name = "OpenWrt";
+    }
+    return true;
+}
+
+bool get_model_number(std::string &model_number)
+{
+    if (!read_device_info_file("/tmp/sysinfo/board_name", model_number)) {
+        return get_model_name(model_number);
+    }
+    return true;
+}
+
+bool get_ruid_chipset_vendor(const sMacAddr &ruid, std::string &chipset_vendor)
+{
+    (void)ruid;
+    chipset_vendor = "generic-nl80211";
+    return true;
+}
+
+bool get_max_prioritization_rules(uint32_t &max_prioritization_rules)
+{
+    max_prioritization_rules = 1;
+    return true;
+}
 
 } // namespace bpl
 } // namespace beerocks

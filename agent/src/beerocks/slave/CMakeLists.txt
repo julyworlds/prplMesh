@@ -15,11 +15,12 @@ file(GLOB beerocks_agent_sources
     ${MODULE_PATH}/tasks/*.c*
     ${MODULE_PATH}/traffic_separation/*.c*
     ${MODULE_PATH}/gate/*.c*
-    ${MODULE_PATH}/nbapi/*.c*
     ${MODULE_PATH}/*.c*
 )
 
 if (ENABLE_NBAPI)
+    file(GLOB beerocks_agent_nbapi_sources ${MODULE_PATH}/nbapi/*.c*)
+    list(APPEND beerocks_agent_sources ${beerocks_agent_nbapi_sources})
     add_subdirectory("nbapi")
 endif()
 

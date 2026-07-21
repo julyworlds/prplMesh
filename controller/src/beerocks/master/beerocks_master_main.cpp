@@ -675,6 +675,18 @@ int main(int argc, char *argv[])
         }
     }
 
+    // The wired EasyMesh tree can be moved between OpenWrt bridges at runtime.
+    // Keep the controller on the same UCI-selected bridge as the agent instead
+    // of retaining the static bridge_iface from beerocks_agent.conf.
+    std::string configured_bridge_iface;
+    if (beerocks::bpl::bpl_cfg_get_backhaul_wire_iface(configured_bridge_iface) &&
+        !configured_bridge_iface.empty()) {
+        beerocks_slave_conf.bridge_iface = configured_bridge_iface;
+    } else {
+        LOG(WARNING) << "Unable to read backhaul_wire_iface; using bridge_iface='"
+                     << beerocks_slave_conf.bridge_iface << "' from agent configuration";
+    }
+
     std::string base_master_name = std::string(BEEROCKS_CONTROLLER);
 
     //kill running master
@@ -852,6 +864,25 @@ int main(int argc, char *argv[])
     auto broker_client_factory =
         beerocks::btl::create_broker_client_factory(broker_uds_path, event_loop);
     LOG_IF(!broker_client_factory, FATAL) << "Unable to create broker client factory!";
+
+    // The controller can run without a local agent. Configure the transport directly so that
+    // IEEE1905.1 frames received on the bridge are not dropped while no agent is present (or while
+    // the local agent is still starting). Keep this client alive for the lifetime of the controller.
+    auto transport_config_client = broker_client_factory->create_instance();
+    if (!transport_config_client) {
+        LOG(ERROR) << "Unable to create broker client for transport configuration!";
+        return 1;
+    }
+
+    if (!transport_config_client->configure_al_mac(tlvf::mac_from_string(bridge_info.mac))) {
+        LOG(ERROR) << "Unable to configure transport AL MAC " << bridge_info.mac;
+        return 1;
+    }
+
+    if (!transport_config_client->configure_interfaces(bridge_iface, {}, true, true)) {
+        LOG(ERROR) << "Unable to configure transport bridge " << bridge_iface;
+        return 1;
+    }
 
     son::Controller controller(master_db, std::move(broker_client_factory), std::move(ucc_server),
                                std::move(cmdu_server), timer_manager, event_loop);
