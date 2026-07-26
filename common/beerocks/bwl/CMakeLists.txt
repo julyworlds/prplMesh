@@ -115,34 +115,56 @@ elseif(BWL_TYPE STREQUAL "DWPAL")
 
 elseif(BWL_TYPE STREQUAL "NL80211")
 
-    file(GLOB HOSTAPD_SEARCH_PATHS "${PLATFORM_BUILD_DIR}/hostapd*/hostapd-*")
-    find_path(HOSTAPD_INCLUDE_DIR NAMES "src/common/wpa_ctrl.h" PATHS ${HOSTAPD_SEARCH_PATHS} NO_CMAKE_FIND_ROOT_PATH)
-    set(HOSTAPD_DIR "${HOSTAPD_INCLUDE_DIR}")
+    option(BWL_BUNDLED_WPA_CTRL
+        "Use the bundled minimal hostapd control interface client instead of a hostapd source tree"
+        OFF)
 
     find_package(nl-genl-3 REQUIRED)
     list(APPEND BWL_LIBS nl-genl-3)
 
-    file(GLOB bwl_platform_sources
-        ${MODULE_PATH}/shared/*.c*
-        ${MODULE_PATH}/nl80211/*.c*
+    if(BWL_BUNDLED_WPA_CTRL)
 
-        # WPA Control Interface
-        ${HOSTAPD_DIR}/src/common/wpa_ctrl.c
-        ${HOSTAPD_DIR}/src/utils/os_unix.c
-    )
+        file(GLOB bwl_platform_sources
+            ${MODULE_PATH}/shared/*.c*
+            ${MODULE_PATH}/nl80211/*.c*
 
-    # Enable WPA control interface
-    add_definitions(
-        -DCONFIG_CTRL_IFACE
-        -DCONFIG_CTRL_IFACE_UNIX
-    )
+            # WPA Control Interface (bundled minimal client)
+            ${MODULE_PATH}/nl80211/wpa_ctrl_compat/wpa_ctrl_compat.c
+        )
 
-    # Hostapd/NL80211 include directories
-    include_directories(
-        ${HOSTAPD_DIR}/src/utils
-        ${HOSTAPD_DIR}/src/common
-        ${HOSTAPD_DIR}/src/drivers
-    )
+        include_directories(
+            ${MODULE_PATH}/nl80211/wpa_ctrl_compat
+        )
+
+    else()
+
+        file(GLOB HOSTAPD_SEARCH_PATHS "${PLATFORM_BUILD_DIR}/hostapd*/hostapd-*")
+        find_path(HOSTAPD_INCLUDE_DIR NAMES "src/common/wpa_ctrl.h" PATHS ${HOSTAPD_SEARCH_PATHS} NO_CMAKE_FIND_ROOT_PATH)
+        set(HOSTAPD_DIR "${HOSTAPD_INCLUDE_DIR}")
+
+        file(GLOB bwl_platform_sources
+            ${MODULE_PATH}/shared/*.c*
+            ${MODULE_PATH}/nl80211/*.c*
+
+            # WPA Control Interface
+            ${HOSTAPD_DIR}/src/common/wpa_ctrl.c
+            ${HOSTAPD_DIR}/src/utils/os_unix.c
+        )
+
+        # Enable WPA control interface
+        add_definitions(
+            -DCONFIG_CTRL_IFACE
+            -DCONFIG_CTRL_IFACE_UNIX
+        )
+
+        # Hostapd/NL80211 include directories
+        include_directories(
+            ${HOSTAPD_DIR}/src/utils
+            ${HOSTAPD_DIR}/src/common
+            ${HOSTAPD_DIR}/src/drivers
+        )
+
+    endif()
 
     # Platform libraries
     link_directories(
