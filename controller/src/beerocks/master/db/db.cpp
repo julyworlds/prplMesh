@@ -7218,6 +7218,10 @@ bool db::dm_clear_empty_current_op_classes(const sMacAddr &radio_mac)
         return false;
     }
 
+    if (radio->dm_path.empty()) {
+        return true;
+    }
+
     for (int i = 0; i < Agent::operatingClassProfileIndex::OPERATING_CLASS_MAX_BW; i++) {
         if (radio->current_operating_class_profile[i].op_class == 0) {
             set_dm_current_op_class(radio_mac, i, 0, 0, 0);
