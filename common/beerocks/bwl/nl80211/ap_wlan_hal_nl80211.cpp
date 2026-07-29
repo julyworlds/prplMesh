@@ -22,6 +22,7 @@
 #include <netlink/genl/genl.h>
 #include <netlink/msg.h>
 #include <netlink/netlink.h>
+#include <sstream>
 #include <type_traits>
 
 //////////////////////////////////////////////////////////////////////////////
@@ -1291,18 +1292,344 @@ bool ap_wlan_hal_nl80211::set_disabled_subchannels(uint16_t bitmap)
     return true;
 }
 
+// IEEE 802.11 HT capability bits needed to interpret hostapd station dumps;
+// the stock build has no hostapd headers to take them from.
+static constexpr uint16_t NL80211_HT_CAP_SUPP_CHANNEL_WIDTH_SET = 0x0002;
+static constexpr uint16_t NL80211_HT_CAP_SMPS_MASK              = 0x000C;
+static constexpr uint16_t NL80211_HT_CAP_SHORT_GI20MHZ          = 0x0020;
+static constexpr uint16_t NL80211_HT_CAP_SHORT_GI40MHZ          = 0x0040;
+
+static void sta_caps_from_ht(const int *HT_MCS, const std::string &ht_cap_str,
+                             beerocks::message::sRadioCapabilities &sta_caps)
+{
+    sta_caps.ht_bw = beerocks::BANDWIDTH_UNKNOWN;
+
+    if (ht_cap_str.empty()) {
+        sta_caps.ant_num = 1;
+        return;
+    }
+
+    uint16_t ht_cap = uint16_t(std::strtoul(ht_cap_str.c_str(), nullptr, 16));
+    sta_caps.ht_bw  = (ht_cap & NL80211_HT_CAP_SUPP_CHANNEL_WIDTH_SET) ? beerocks::BANDWIDTH_40
+                                                                      : beerocks::BANDWIDTH_20;
+    sta_caps.ht_sm_power_save    = ((ht_cap & NL80211_HT_CAP_SMPS_MASK) >> 2) & 0x03;
+    sta_caps.ht_low_bw_short_gi  = (ht_cap & NL80211_HT_CAP_SHORT_GI20MHZ) != 0;
+    sta_caps.ht_high_bw_short_gi = (ht_cap & NL80211_HT_CAP_SHORT_GI40MHZ) != 0;
+
+    uint32_t ht_mcs = 0;
+    for (uint8_t i = 0; i < 4; i++) {
+        ht_mcs |= uint32_t(HT_MCS[i]) << (8 * i);
+    }
+    uint32_t mask = 0x80000000;
+    for (uint8_t i = 4; i > 0; i--) {     // 4ss
+        for (int8_t j = 7; j >= 0; j--) { // 8 bits
+            if ((ht_mcs & mask) > 0) {
+                sta_caps.ht_ss   = i;
+                sta_caps.ant_num = i;
+                sta_caps.ht_mcs  = j;
+                return;
+            }
+            mask /= 2;
+        }
+    }
+}
+
+static void sta_caps_from_vht(const int16_t *VHT_MCS, const std::string &vht_cap_str,
+                              beerocks::message::sRadioCapabilities &sta_caps)
+{
+    sta_caps.vht_bw = beerocks::BANDWIDTH_UNKNOWN;
+
+    if (!vht_cap_str.empty()) {
+        uint32_t vht_cap          = std::strtoul(vht_cap_str.c_str(), nullptr, 16);
+        uint8_t supported_bw_bits = (vht_cap >> 2) & 0x03;
+
+        sta_caps.vht_bw =
+            (supported_bw_bits == 0) ? beerocks::BANDWIDTH_80 : beerocks::BANDWIDTH_160;
+        sta_caps.vht_low_bw_short_gi  = (vht_cap >> 5) & 0x01;
+        sta_caps.vht_high_bw_short_gi = (vht_cap >> 6) & 0x01;
+
+        uint16_t vht_mcs_rx = uint16_t(VHT_MCS[0]);
+        for (uint8_t i = 4; i > 0; i--) { // 4ss
+            uint16_t vht_mcs_temp = (vht_mcs_rx >> (2 * (i - 1))) & 0x03;
+            if (vht_mcs_temp != 0x3) { // 0x3 == not supported
+                sta_caps.vht_ss  = i;
+                sta_caps.ant_num = i;
+                sta_caps.vht_mcs = vht_mcs_temp + 7;
+                break;
+            }
+        }
+        sta_caps.vht_su_beamformer = (vht_cap >> 11) & 0x01;
+        sta_caps.vht_mu_beamformer = (vht_cap >> 19) & 0x01;
+    } else if (sta_caps.ant_num == 0) {
+        sta_caps.ant_num = 1;
+    }
+
+    if (sta_caps.vht_ss) {
+        sta_caps.wifi_standard = STANDARD_AC;
+    } else if (sta_caps.ht_ss) {
+        sta_caps.wifi_standard = STANDARD_N;
+    } else {
+        sta_caps.wifi_standard = STANDARD_A;
+    }
+}
+
+static void sta_caps_from_rates(const int *supported_rates,
+                                beerocks::message::sRadioCapabilities &sta_caps)
+{
+    uint16_t max_rate = 0;
+    for (int i = 0; i < 16; i++) {
+        uint16_t temp_rate = (supported_rates[i] & 0x7F) * 5; // rate/2 * 10
+        if (temp_rate > max_rate) {
+            max_rate = temp_rate;
+        }
+    }
+    son::wireless_utils::get_mcs_from_rate(max_rate, beerocks::ANT_MODE_1X1_SS1,
+                                           beerocks::BANDWIDTH_20, sta_caps.default_mcs,
+                                           sta_caps.default_short_gi);
+}
+
+// Parse one hostapd STA-FIRST/STA-NEXT reply block into an association
+// notification. Returns nullptr on malformed input. A station that has not
+// completed association carries no connected_time line; it is reported
+// through @a associated so the caller can skip it but keep iterating.
+static std::shared_ptr<char> parse_sta_block(const std::string &reply, int vap_id, bool radio_5G,
+                                             bool &associated, sMacAddr &mac_out)
+{
+    std::istringstream stream(reply);
+    std::string line;
+
+    if (!std::getline(stream, line)) {
+        return nullptr;
+    }
+    if (!line.empty() && line.back() == '\r') {
+        line.pop_back();
+    }
+    if (!looks_like_mac(line)) {
+        return nullptr;
+    }
+    mac_out = tlvf::mac_from_string(line);
+
+    std::unordered_map<std::string, std::string> options;
+    while (std::getline(stream, line)) {
+        if (!line.empty() && line.back() == '\r') {
+            line.pop_back();
+        }
+        auto separator = line.find('=');
+        if (separator == std::string::npos) {
+            continue;
+        }
+        options[line.substr(0, separator)] = line.substr(separator + 1);
+    }
+
+    associated = (options.find("connected_time") != options.end());
+
+    auto msg_buff = ALLOC_SMART_BUFFER(sizeof(sACTION_APMANAGER_CLIENT_ASSOCIATED_NOTIFICATION));
+    auto msg = reinterpret_cast<sACTION_APMANAGER_CLIENT_ASSOCIATED_NOTIFICATION *>(msg_buff.get());
+    if (!msg) {
+        LOG(FATAL) << "Memory allocation failed";
+        return nullptr;
+    }
+    memset(msg_buff.get(), 0, sizeof(sACTION_APMANAGER_CLIENT_ASSOCIATED_NOTIFICATION));
+
+    msg->params.vap_id       = vap_id;
+    msg->params.mac          = mac_out;
+    msg->params.capabilities = {};
+
+    int supported_rates[16] = {0};
+    std::istringstream rates(options["supported_rates"]);
+    std::string rate;
+    for (int i = 0; i < 16 && (rates >> rate); i++) {
+        supported_rates[i] = int(std::strtoul(rate.c_str(), nullptr, 16));
+    }
+
+    int HT_MCS[16]          = {0};
+    const auto &ht_mcs_line = options["ht_mcs_bitmask"];
+    for (size_t i = 0; i < 16 && 2 * i + 1 < ht_mcs_line.length(); i++) {
+        HT_MCS[i] = int(std::strtoul(ht_mcs_line.substr(2 * i, 2).c_str(), nullptr, 16));
+    }
+
+    int16_t VHT_MCS[1]       = {0};
+    const auto &vht_mcs_line = options["rx_vht_mcs_map"];
+    if (vht_mcs_line.length() >= 4) {
+        VHT_MCS[0] = int16_t(std::strtoul(vht_mcs_line.substr(0, 4).c_str(), nullptr, 16));
+    }
+
+    msg->params.capabilities.max_tx_power =
+        uint8_t(std::strtoul(options["max_txpower"].c_str(), nullptr, 10));
+
+    sta_caps_from_ht(HT_MCS, options["ht_caps_info"], msg->params.capabilities);
+    if (radio_5G) {
+        sta_caps_from_vht(VHT_MCS, options["vht_caps_info"], msg->params.capabilities);
+    }
+    sta_caps_from_rates(supported_rates, msg->params.capabilities);
+
+    return msg_buff;
+}
+
 bool ap_wlan_hal_nl80211::generate_connected_clients_events(
     bool &is_finished_all_clients, std::chrono::steady_clock::time_point max_iteration_timeout)
 {
-    LOG(TRACE) << __func__ << " - NOT IMPLEMENTED!";
+    auto next_unhandled_vap = [this]() {
+        for (const auto &vap : m_radio_info.available_vaps) {
+            if (m_completed_vaps.find(vap.first) == m_completed_vaps.end()) {
+                return vap.first;
+            }
+        }
+        return INVALID_VAP_ID;
+    };
+
+    is_finished_all_clients = false;
+
+    if (m_vap_id_in_progress == INVALID_VAP_ID) {
+        m_vap_id_in_progress = next_unhandled_vap();
+        m_vap_restart_count  = 0;
+    }
+
+    while (m_vap_id_in_progress != INVALID_VAP_ID) {
+        auto vap_it = m_radio_info.available_vaps.find(m_vap_id_in_progress);
+        if (vap_it == m_radio_info.available_vaps.end() || vap_it->second.bss.empty()) {
+            m_completed_vaps.insert(m_vap_id_in_progress);
+            m_vap_id_in_progress = next_unhandled_vap();
+            continue;
+        }
+        // On stock OpenWrt the BSS name is the real netdev the control
+        // socket is registered under; wlanX.Y spellings do not exist here.
+        auto vap_iface = vap_it->second.bss;
+
+        bool vap_done       = false;
+        bool vap_enumerated = false;
+        while (!vap_done) {
+            if (std::chrono::steady_clock::now() > max_iteration_timeout) {
+                // Out of time budget: resume from the same cursor next wakeup.
+                return true;
+            }
+
+            std::string cmd = m_queried_first ? "STA-NEXT " + tlvf::mac_to_string(m_prev_client_mac)
+                                              : "STA-FIRST";
+            char placeholder = 0;
+            char *reply      = &placeholder;
+            if (!wpa_ctrl_send_msg(cmd, &reply, vap_iface) || !reply) {
+                LOG(WARNING) << __func__ << ": '" << cmd << "' failed on " << vap_iface;
+                if (m_queried_first && m_vap_restart_count++ < 2) {
+                    // The cursor station may just have disconnected; restart
+                    // this VAP - the handled set keeps events deduplicated.
+                    m_queried_first   = false;
+                    m_prev_client_mac = beerocks::net::network_utils::ZERO_MAC;
+                    return true;
+                }
+                // A dead control socket must not wedge the whole FSM.
+                vap_done = true;
+                break;
+            }
+
+            std::string text(reply);
+            if (text.empty() || text.rfind("FAIL", 0) == 0) {
+                if (!text.empty() && m_queried_first && m_vap_restart_count++ < 2) {
+                    // FAIL for a known cursor: the station disappeared
+                    // between STA-NEXT calls - restart this VAP once.
+                    m_queried_first   = false;
+                    m_prev_client_mac = beerocks::net::network_utils::ZERO_MAC;
+                    continue;
+                }
+                // Only an empty reply is a clean end-of-list; FAIL past the
+                // restart budget leaves the VAP only partially walked.
+                vap_enumerated = text.empty();
+                vap_done       = true;
+                break;
+            }
+            if (text.rfind("UNKNOWN", 0) == 0) {
+                LOG(WARNING) << "Station enumeration is unsupported on " << vap_iface;
+                vap_done = true;
+                break;
+            }
+
+            bool associated = false;
+            sMacAddr sta_mac;
+            auto msg_buff = parse_sta_block(text, m_vap_id_in_progress, get_radio_info().is_5ghz,
+                                            associated, sta_mac);
+            if (!msg_buff) {
+                LOG(WARNING) << "Malformed station block on " << vap_iface
+                             << ", skipping the rest of this VAP";
+                vap_done = true;
+                break;
+            }
+
+            m_queried_first   = true;
+            m_prev_client_mac = sta_mac;
+
+            if (!m_handled_clients.insert(sta_mac).second) {
+                continue; // seen earlier in this sweep
+            }
+            if (!associated) {
+                continue; // authenticated but not associated
+            }
+
+            auto known = m_connected_clients.find(sta_mac);
+            if (known != m_connected_clients.end() && known->second == m_vap_id_in_progress) {
+                continue; // unchanged client: no duplicate event
+            }
+            m_connected_clients[sta_mac] = m_vap_id_in_progress;
+            LOG(DEBUG) << "Importing connected client " << sta_mac << " on " << vap_iface;
+            event_queue_push(Event::STA_Connected, msg_buff);
+        }
+
+        m_completed_vaps.insert(m_vap_id_in_progress);
+        if (vap_enumerated) {
+            m_enumerated_vaps.insert(m_vap_id_in_progress);
+        }
+        m_queried_first      = false;
+        m_prev_client_mac    = beerocks::net::network_utils::ZERO_MAC;
+        m_vap_id_in_progress = next_unhandled_vap();
+        m_vap_restart_count  = 0;
+    }
+
+    // Reconcile only clients that existed before the sweep, on VAPs whose
+    // enumeration reached end-of-list. Runtime events remove their station
+    // from the snapshot, preventing a concurrent reconnect from being undone.
+    for (const auto &client : m_clients_before_sweep) {
+        if (m_enumerated_vaps.find(client.second) == m_enumerated_vaps.end() ||
+            m_handled_clients.find(client.first) != m_handled_clients.end()) {
+            continue;
+        }
+
+        auto current = m_connected_clients.find(client.first);
+        if (current == m_connected_clients.end() || current->second != client.second) {
+            continue;
+        }
+
+        auto msg_buff =
+            ALLOC_SMART_BUFFER(sizeof(sACTION_APMANAGER_CLIENT_DISCONNECTED_NOTIFICATION));
+        auto msg =
+            reinterpret_cast<sACTION_APMANAGER_CLIENT_DISCONNECTED_NOTIFICATION *>(msg_buff.get());
+        if (!msg) {
+            continue;
+        }
+        memset(msg_buff.get(), 0, sizeof(sACTION_APMANAGER_CLIENT_DISCONNECTED_NOTIFICATION));
+        msg->params.mac    = client.first;
+        msg->params.vap_id = client.second;
+        LOG(DEBUG) << "Client " << client.first
+                   << " no longer known to hostapd, reporting stale disconnect";
+        event_queue_push(Event::STA_Disconnected, msg_buff);
+        m_connected_clients.erase(current);
+    }
+
+    m_clients_before_sweep.clear();
+    m_enumerated_vaps.clear();
+    m_handled_clients.clear();
     is_finished_all_clients = true;
     return true;
 }
 
 bool ap_wlan_hal_nl80211::pre_generate_connected_clients_events()
 {
-
-    LOG(TRACE) << __func__ << " - NOT IMPLEMENTED!";
+    m_vap_id_in_progress = INVALID_VAP_ID;
+    m_prev_client_mac    = beerocks::net::network_utils::ZERO_MAC;
+    m_queried_first      = false;
+    m_vap_restart_count  = 0;
+    m_completed_vaps.clear();
+    m_enumerated_vaps.clear();
+    m_handled_clients.clear();
+    m_clients_before_sweep = m_connected_clients;
     return true;
 }
 
@@ -1427,6 +1754,8 @@ bool ap_wlan_hal_nl80211::process_nl80211_event(parsed_obj_map_t &parsed_obj)
         }
 
         // Add the message to the queue
+        m_connected_clients[msg->params.mac] = vap_id;
+        m_clients_before_sweep.erase(msg->params.mac);
         event_queue_push(Event::STA_Connected, msg_buff);
 
     } break;
@@ -1453,6 +1782,8 @@ bool ap_wlan_hal_nl80211::process_nl80211_event(parsed_obj_map_t &parsed_obj)
         msg->params.vap_id = vap_id;
         msg->params.mac    = tlvf::mac_from_string(parsed_obj[bwl::EVENT_KEYLESS_PARAM_MAC]);
 
+        m_connected_clients.erase(msg->params.mac);
+        m_clients_before_sweep.erase(msg->params.mac);
         // Add the message to the queue
         event_queue_push(Event::STA_Disconnected, msg_buff);
 

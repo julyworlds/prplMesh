@@ -26,6 +26,7 @@ extern "C" {
 #include <netlink/genl/genl.h>
 #include <netlink/msg.h>
 #include <netlink/netlink.h>
+#include <sstream>
 
 namespace bwl {
 namespace nl80211 {
@@ -457,24 +458,128 @@ bool mon_wlan_hal_nl80211::channel_scan_dump_results()
 bool mon_wlan_hal_nl80211::generate_connected_clients_events(
     bool &is_finished_all_clients, std::chrono::steady_clock::time_point max_iteration_timeout)
 {
-    LOG(TRACE) << __func__ << " - NOT IMPLEMENTED";
-    is_finished_all_clients = true;
+    auto next_unhandled_vap = [this]() {
+        for (const auto &vap : m_radio_info.available_vaps) {
+            if (m_completed_vaps.find(vap.first) == m_completed_vaps.end()) {
+                return vap.first;
+            }
+        }
+        return INVALID_VAP_ID;
+    };
 
-    // TODO: implement the API (PPM-1152)
-    // currently returning true even though not implemented in order not to break
-    // the flow if this HAL is used by any flow, since the API return value is checked by
-    // a common flow in the monitor.
+    is_finished_all_clients = false;
+
+    if (m_vap_id_in_progress == INVALID_VAP_ID) {
+        m_vap_id_in_progress = next_unhandled_vap();
+        m_vap_restart_count  = 0;
+    }
+
+    while (m_vap_id_in_progress != INVALID_VAP_ID) {
+        auto vap_it = m_radio_info.available_vaps.find(m_vap_id_in_progress);
+        if (vap_it == m_radio_info.available_vaps.end() || vap_it->second.bss.empty()) {
+            m_completed_vaps.insert(m_vap_id_in_progress);
+            m_vap_id_in_progress = next_unhandled_vap();
+            continue;
+        }
+        // On stock OpenWrt the BSS name is the real netdev the control
+        // socket is registered under; wlanX.Y spellings do not exist here.
+        auto vap_iface = vap_it->second.bss;
+
+        bool vap_done = false;
+        while (!vap_done) {
+            if (std::chrono::steady_clock::now() > max_iteration_timeout) {
+                // Out of time budget: resume from the same cursor next wakeup.
+                return true;
+            }
+
+            std::string cmd = m_queried_first ? "STA-NEXT " + tlvf::mac_to_string(m_prev_client_mac)
+                                              : "STA-FIRST";
+            char placeholder = 0;
+            char *reply      = &placeholder;
+            if (!wpa_ctrl_send_msg(cmd, &reply, vap_iface) || !reply) {
+                LOG(WARNING) << __func__ << ": '" << cmd << "' failed on " << vap_iface;
+                if (m_queried_first && m_vap_restart_count++ < 2) {
+                    m_queried_first   = false;
+                    m_prev_client_mac = beerocks::net::network_utils::ZERO_MAC;
+                    return true;
+                }
+                vap_done = true;
+                break;
+            }
+
+            std::string text(reply);
+            if (text.empty() || text.rfind("FAIL", 0) == 0) {
+                if (!text.empty() && m_queried_first && m_vap_restart_count++ < 2) {
+                    m_queried_first   = false;
+                    m_prev_client_mac = beerocks::net::network_utils::ZERO_MAC;
+                    continue;
+                }
+                vap_done = true;
+                break;
+            }
+            if (text.rfind("UNKNOWN", 0) == 0) {
+                LOG(WARNING) << "Station enumeration is unsupported on " << vap_iface;
+                vap_done = true;
+                break;
+            }
+
+            std::istringstream stream(text);
+            std::string first_line;
+            std::getline(stream, first_line);
+            if (!first_line.empty() && first_line.back() == '\r') {
+                first_line.pop_back();
+            }
+            if (!looks_like_mac(first_line)) {
+                LOG(WARNING) << "Malformed station block on " << vap_iface
+                             << ", skipping the rest of this VAP";
+                vap_done = true;
+                break;
+            }
+
+            m_queried_first   = true;
+            m_prev_client_mac = tlvf::mac_from_string(first_line);
+
+            if (!m_handled_clients.insert(m_prev_client_mac).second) {
+                continue; // seen earlier in this sweep
+            }
+            if (text.find("connected_time=") == std::string::npos) {
+                continue; // authenticated but not associated
+            }
+
+            auto msg_buff =
+                ALLOC_SMART_BUFFER(sizeof(sACTION_MONITOR_CLIENT_ASSOCIATED_NOTIFICATION));
+            auto msg =
+                reinterpret_cast<sACTION_MONITOR_CLIENT_ASSOCIATED_NOTIFICATION *>(msg_buff.get());
+            if (!msg) {
+                LOG(FATAL) << "Memory allocation failed";
+                return false;
+            }
+            memset(msg_buff.get(), 0, sizeof(sACTION_MONITOR_CLIENT_ASSOCIATED_NOTIFICATION));
+            msg->vap_id = m_vap_id_in_progress;
+            msg->mac    = m_prev_client_mac;
+            event_queue_push(Event::STA_Connected, msg_buff);
+        }
+
+        m_completed_vaps.insert(m_vap_id_in_progress);
+        m_queried_first      = false;
+        m_prev_client_mac    = beerocks::net::network_utils::ZERO_MAC;
+        m_vap_id_in_progress = next_unhandled_vap();
+        m_vap_restart_count  = 0;
+    }
+
+    m_handled_clients.clear();
+    is_finished_all_clients = true;
     return true;
 }
 
 bool mon_wlan_hal_nl80211::pre_generate_connected_clients_events()
 {
-    LOG(TRACE) << __func__ << " - NOT IMPLEMENTED";
-
-    // TODO: implement the API (PPM-1152)
-    // currently returning true even though not implemented in order not to break
-    // the flow if this HAL is used by any flow, since the API return value is checked by
-    // a common flow in the monitor.
+    m_vap_id_in_progress = INVALID_VAP_ID;
+    m_prev_client_mac    = beerocks::net::network_utils::ZERO_MAC;
+    m_queried_first      = false;
+    m_vap_restart_count  = 0;
+    m_completed_vaps.clear();
+    m_handled_clients.clear();
     return true;
 }
 

@@ -34,6 +34,9 @@ enum class nl80211_fsm_event { Attach, Detach };
 constexpr char global_iface[]   = "global";
 constexpr char base_ctrl_path[] = "/var/run/";
 
+// Validate the canonical colon-separated MAC format returned by hostapd.
+bool looks_like_mac(const std::string &text);
+
 /*!
  * Base class for the wav abstraction layer.
  * Read more about virtual inheritance: https://en.wikipedia.org/wiki/Virtual_inheritance

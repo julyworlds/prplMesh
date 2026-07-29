@@ -12,6 +12,9 @@
 #include "base_wlan_hal_nl80211.h"
 #include <bwl/mon_wlan_hal.h>
 
+#include <set>
+#include <unordered_set>
+
 namespace bwl {
 namespace nl80211 {
 
@@ -88,6 +91,15 @@ protected:
 
     // Private data-members:
 private:
+    // Connected-clients import (STA-FIRST/STA-NEXT sweep)
+    static constexpr int INVALID_VAP_ID = -1;
+    std::set<int> m_completed_vaps;
+    std::unordered_set<sMacAddr> m_handled_clients;
+    sMacAddr m_prev_client_mac = {};
+    bool m_queried_first       = false;
+    int m_vap_id_in_progress   = INVALID_VAP_ID;
+    int m_vap_restart_count    = 0;
+
     std::shared_ptr<char> m_temp_wav_value;
 };
 
