@@ -1724,8 +1724,18 @@ bool LinkMetricsCollectionTask::get_neighbor_links(
 
     for (const auto &bh_wifi_info : db->backhaul.backhaul_links) {
         auto radio = db->radio(bh_wifi_info.iface_name);
+        if (!radio) {
+            LOG(WARNING) << "Backhaul radio " << bh_wifi_info.iface_name << " not found";
+            continue;
+        }
+
         if (radio->back.iface_name.empty()) {
-            LOG(WARNING) << "Found empty backhaul link name!";
+            // backhaul_links also contains credentials for radios that are not currently
+            // used for wireless backhaul. An empty back interface is expected for them.
+            if (db->backhaul.connection_type == AgentDB::sBackhaul::eConnectionType::Wireless &&
+                db->backhaul.selected_iface_name == bh_wifi_info.iface_name) {
+                LOG(WARNING) << "Found empty backhaul link name!";
+            }
             continue;
         }
 
