@@ -12,6 +12,10 @@
 #include "base_wlan_hal_nl80211.h"
 #include <bwl/ap_wlan_hal.h>
 
+#include <set>
+#include <unordered_map>
+#include <unordered_set>
+
 namespace bwl {
 namespace nl80211 {
 
@@ -93,6 +97,7 @@ public:
      * @see ap_wlan_hal::pre_generate_connected_clients_events
      */
     virtual bool pre_generate_connected_clients_events() override;
+    virtual bool supports_connected_clients_reconciliation() const override { return true; }
 
     virtual bool start_wps_pbc() override;
     virtual bool set_mbo_assoc_disallow(const std::string &bssid, bool enable) override;
@@ -140,6 +145,18 @@ protected:
     }
 
 private:
+    // Connected-clients import and reconciliation (STA-FIRST/STA-NEXT sweep)
+    static constexpr int INVALID_VAP_ID = -1;
+    std::set<int> m_completed_vaps;
+    std::set<int> m_enumerated_vaps;
+    std::unordered_set<sMacAddr> m_handled_clients;
+    std::unordered_map<sMacAddr, int> m_connected_clients;
+    std::unordered_map<sMacAddr, int> m_clients_before_sweep;
+    sMacAddr m_prev_client_mac = {};
+    bool m_queried_first       = false;
+    int m_vap_id_in_progress   = INVALID_VAP_ID;
+    int m_vap_restart_count    = 0;
+
     // Unassociated measurement state variables
     std::chrono::steady_clock::time_point m_unassoc_measure_start;
     int m_unassoc_measure_window_size = 0;

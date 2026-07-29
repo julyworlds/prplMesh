@@ -322,6 +322,8 @@ private:
     bool m_generate_connected_clients_events                     = false;
     std::chrono::steady_clock::time_point m_next_generate_connected_events_time =
         std::chrono::steady_clock::time_point::min();
+    std::chrono::steady_clock::time_point m_next_client_reconciliation_time =
+        std::chrono::steady_clock::now() + std::chrono::seconds(60);
 
     //Timer for triggering a CSA notification
     void start_csa_notification_timer(

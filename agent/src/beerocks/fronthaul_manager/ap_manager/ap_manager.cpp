@@ -733,6 +733,20 @@ bool ApManager::ap_manager_fsm(bool &continue_processing)
             m_generate_connected_clients_events = !is_finished_all_clients;
         }
 
+        // Periodic reconciliation: HALs with an idempotent sweep re-run it to
+        // recover association events lost while the control socket was busy
+        // and to clean up stale clients.
+        if (!m_generate_connected_clients_events &&
+            ap_wlan_hal->supports_connected_clients_reconciliation() &&
+            now > m_next_client_reconciliation_time) {
+            m_next_client_reconciliation_time = now + std::chrono::seconds(60);
+            if (ap_wlan_hal->pre_generate_connected_clients_events()) {
+                m_generate_connected_clients_events = true;
+            } else {
+                LOG(WARNING) << "Failed to prepare connected clients reconciliation";
+            }
+        }
+
         // Allow clients with expired blocking period timer
         allow_expired_clients();
         break;

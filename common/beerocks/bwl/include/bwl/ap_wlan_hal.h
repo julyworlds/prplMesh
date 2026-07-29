@@ -470,6 +470,14 @@ public:
     virtual bool pre_generate_connected_clients_events() = 0;
 
     /**
+     * @brief Whether generate_connected_clients_events() is idempotent for
+     * this HAL (unchanged clients produce no duplicate events and stale
+     * clients are reported as disconnected), so the AP manager may re-run
+     * it periodically to reconcile missed association events.
+     */
+    virtual bool supports_connected_clients_reconciliation() const { return false; }
+
+    /**
      * @brief Start WPS PBC procedure on a given VAP 
      *
      * @param iface_name VAP interface on which to start WPS PBC
