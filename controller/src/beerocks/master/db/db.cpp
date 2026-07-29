@@ -7129,9 +7129,17 @@ bool db::handle_current_op_class(const sMacAddr &radio_mac, uint8_t op_class, ui
         return false;
     }
 
-    if (radio->band != son::wireless_utils::which_freq_op_cls(op_class)) {
+    auto op_class_band = son::wireless_utils::which_freq_op_cls(op_class);
+    if (radio->band == beerocks::FREQ_UNKNOWN) {
+        // Radios registered from a Topology Response (agents that skip WSC
+        // onboarding for a band) start without a band; learn it from the
+        // first reported operating class.
+        LOG(INFO) << "Radio " << radio_mac << " band learned from op class " << int(op_class)
+                  << ": " << op_class_band;
+        radio->band = op_class_band;
+    } else if (radio->band != op_class_band) {
         LOG(ERROR) << "This should not happen. Radio band changed from " << radio->band << " to "
-                   << son::wireless_utils::which_freq_op_cls(op_class);
+                   << op_class_band;
         return false;
     }
 
