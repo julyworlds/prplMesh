@@ -303,9 +303,26 @@ bool topology_task::handle_topology_response(const sMacAddr &src_mac,
             // Update BSSes in the Agent
             auto radio = database.get_radio(src_mac, radio_entry.radio_uid());
             if (!radio) {
+                // Some stock agents never run WSC onboarding for one of their
+                // radios (e.g. 6 GHz on Wi-Fi 7 units), so the radio is absent
+                // from the database and every report about it would be dropped
+                // here. Register it from the Topology Response instead; the
+                // band and channel are learned from the next Operating Channel
+                // Report.
                 LOG(WARNING) << "OperationalBSS on unknown radio  " << radio_entry.radio_uid()
-                             << " on " << src_mac;
-                continue;
+                             << " on " << src_mac << ", registering it";
+                if (!database.add_radio(radio_entry.radio_uid(), src_mac)) {
+                    continue;
+                }
+                radio = database.get_radio(src_mac, radio_entry.radio_uid());
+                if (!radio) {
+                    continue;
+                }
+                // The radio carries operational BSSes, so mark it active for
+                // the connection map right away; the WSC onboarding flow will
+                // never do it for radios it does not see.
+                son_actions::set_radio_active(database, tasks,
+                                              tlvf::mac_to_string(radio_entry.radio_uid()), true);
             }
 
             radio->bsses.keep_new_prepare();
