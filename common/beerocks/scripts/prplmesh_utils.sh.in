@@ -165,7 +165,7 @@ stop_func() {
 
 main() {
     case "${TARGET_PLATFORM}" in
-        linux|rdkb)
+        linux|rdkb|openwrt)
             ;;
         *)
             echo "Unsupported platform: ${TARGET_PLATFORM}" >&2
