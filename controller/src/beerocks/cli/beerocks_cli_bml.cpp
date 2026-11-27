@@ -147,8 +147,12 @@ static void bml_utils_dump_conn_map(
                 ss << ", ch: " << std::to_string(node->channel) << ", bw: "
                    << utils::convert_bandwidth_to_string((beerocks::eWiFiBandwidth)node->bw)
                    << utils::convert_channel_ext_above_to_string(node->channel_ext_above_secondary,
-                                                                 (beerocks::eWiFiBandwidth)node->bw)
-                   << ", rx_rssi: " << std::to_string(node->rx_rssi);
+                                                                 (beerocks::eWiFiBandwidth)node->bw);
+            }
+            // The RSSI may be known (from Associated STA Link Metrics) even
+            // when the client's channel isn't, e.g. on third-party agents.
+            if (node->channel || node->rx_rssi != beerocks::RSSI_INVALID) {
+                ss << ", rx_rssi: " << std::to_string(node->rx_rssi);
             }
             ss << std::endl;
 
