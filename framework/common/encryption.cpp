@@ -74,6 +74,11 @@
 
 #include "hmac_wrapper.h"
 
+#include <mbedtls/aes.h>
+#include <mbedtls/bignum.h>
+#include <mbedtls/platform_util.h>
+#include <mbedtls/sha256.h>
+
 namespace mapf {
 namespace encryption {
 
@@ -104,14 +109,46 @@ const uint8_t diffie_hellman::dh1536_p[] = {
 
 const uint8_t diffie_hellman::dh1536_g[] = {0x02};
 
-#if OPENSSL_VERSION_NUMBER < 0x30000000L
-diffie_hellman::diffie_hellman() : m_dh(nullptr), m_pubkey(nullptr)
+/* RAII helper for mbedtls_mpi */
+namespace {
+struct mpi {
+    mbedtls_mpi v;
+    mpi() { mbedtls_mpi_init(&v); }
+    ~mpi() { mbedtls_mpi_free(&v); }
+    mpi(const mpi &) = delete;
+    mpi &operator=(const mpi &) = delete;
+    mbedtls_mpi *operator&() { return &v; }
+};
+} // namespace
+
+diffie_hellman::diffie_hellman() : m_pubkey(nullptr)
 {
     MAPF_DBG("Generating DH keypair");
 
-    m_dh = DH_new();
-    if (!m_dh) {
-        MAPF_ERR("Failed to allocate DH");
+    mpi p, g, x, y;
+
+    if (mbedtls_mpi_read_binary(&p, dh1536_p, sizeof(dh1536_p)) != 0 ||
+        mbedtls_mpi_read_binary(&g, dh1536_g, sizeof(dh1536_g)) != 0) {
+        MAPF_ERR("Failed to set DH p and g");
+        return;
+    }
+
+    // Private exponent: random, 1 < x < p - 1 (top bit cleared so x < p)
+    do {
+        if (!generate_random_bytestream(m_privkey, sizeof(m_privkey))) {
+            MAPF_ERR("Failed to generate DH private key");
+            return;
+        }
+        m_privkey[0] &= 0x7f;
+        if (mbedtls_mpi_read_binary(&x, m_privkey, sizeof(m_privkey)) != 0) {
+            MAPF_ERR("Failed to read DH private key");
+            return;
+        }
+    } while (mbedtls_mpi_cmp_int(&x, 1) <= 0);
+
+    // Public key: y = g^x mod p
+    if (mbedtls_mpi_exp_mod(&y, &g, &x, &p, nullptr) != 0) {
+        MAPF_ERR("Failed to generate DH key");
         return;
     }
 
@@ -120,31 +157,22 @@ diffie_hellman::diffie_hellman() : m_dh(nullptr), m_pubkey(nullptr)
         return;
     }
 
-    // Convert binary to BIGNUM format
-    if (0 == DH_set0_pqg(m_dh, BN_bin2bn(dh1536_p, sizeof(dh1536_p), nullptr), NULL,
-                         BN_bin2bn(dh1536_g, sizeof(dh1536_g), nullptr))) {
-        MAPF_ERR("Failed to set DH pqg");
-        return;
-    }
-
-    // Obtain key pair
-    if (0 == DH_generate_key(m_dh)) {
-        MAPF_ERR("Failed to generate DH key");
-        return;
-    }
-
-    const BIGNUM *pub_key;
-    DH_get0_key(m_dh, &pub_key, nullptr);
-
-    m_pubkey_length = BN_num_bytes(pub_key);
+    m_pubkey_length = mbedtls_mpi_size(&y);
     m_pubkey        = new uint8_t[m_pubkey_length];
-    BN_bn2bin(pub_key, m_pubkey);
+    if (mbedtls_mpi_write_binary(&y, m_pubkey, m_pubkey_length) != 0) {
+        MAPF_ERR("Failed to convert public key");
+        delete[] m_pubkey;
+        m_pubkey = nullptr;
+        return;
+    }
+
+    MAPF_INFO("DH keypair generated");
 }
 
 diffie_hellman::~diffie_hellman()
 {
     delete[] m_pubkey;
-    DH_free(m_dh);
+    mbedtls_platform_zeroize(m_privkey, sizeof(m_privkey));
 }
 
 bool diffie_hellman::compute_key(uint8_t *key, size_t &key_length, const uint8_t *remote_pubkey,
@@ -156,261 +184,73 @@ bool diffie_hellman::compute_key(uint8_t *key, size_t &key_length, const uint8_t
 
     MAPF_DBG("Computing DH shared key");
 
-    BIGNUM *pub_key = BN_bin2bn(remote_pubkey, remote_pubkey_length, NULL);
-    if (!pub_key) {
-        MAPF_ERR("Failed to set DH remote_pub_key");
-        return 0;
-    }
-
-    // Compute the shared secret and save it in the output buffer
-    if ((int)key_length < DH_size(m_dh)) {
+    if (key_length < sizeof(dh1536_p)) {
         MAPF_ERR("Output buffer for DH shared key to small: ")
-            << key_length << " < " << DH_size(m_dh);
-        BN_clear_free(pub_key);
+            << key_length << " < " << sizeof(dh1536_p);
         return false;
     }
-    int ret = DH_compute_key(key, pub_key, m_dh);
-    BN_clear_free(pub_key);
-    if (ret < 0) {
+
+    mpi p, x, y, p_minus_1, k;
+
+    if (mbedtls_mpi_read_binary(&p, dh1536_p, sizeof(dh1536_p)) != 0 ||
+        mbedtls_mpi_read_binary(&x, m_privkey, sizeof(m_privkey)) != 0 ||
+        mbedtls_mpi_read_binary(&y, remote_pubkey, remote_pubkey_length) != 0 ||
+        mbedtls_mpi_sub_int(&p_minus_1, &p, 1) != 0) {
+        MAPF_ERR("Failed to set DH remote_pub_key");
+        return false;
+    }
+
+    // Reject degenerate peer keys: 1 < y < p - 1
+    if (mbedtls_mpi_cmp_int(&y, 1) <= 0 || mbedtls_mpi_cmp_mpi(&y, &p_minus_1) >= 0) {
+        MAPF_ERR("Invalid DH remote_pub_key");
+        return false;
+    }
+
+    if (mbedtls_mpi_exp_mod(&k, &y, &x, &p, nullptr) != 0) {
         MAPF_ERR("Failed to compute DH shared key");
         return false;
     }
-    key_length = (size_t)ret;
-    return true;
-}
-#else
-diffie_hellman::diffie_hellman() : m_evp(nullptr), m_pubkey(nullptr)
-{
-    MAPF_DBG("Generating EVP keypair");
 
-    std::unique_ptr<BIGNUM, decltype(&BN_free)> p(BN_bin2bn(dh1536_p, sizeof(dh1536_p), nullptr),
-                                                  &BN_free);
-    std::unique_ptr<BIGNUM, decltype(&BN_free)> g(BN_bin2bn(dh1536_g, sizeof(dh1536_g), nullptr),
-                                                  &BN_free);
-
-    // Create the OSSL_PARAM_BLD
-    std::unique_ptr<OSSL_PARAM_BLD, decltype(&OSSL_PARAM_BLD_free)> paramBuild(
-        OSSL_PARAM_BLD_new(), &OSSL_PARAM_BLD_free);
-    if (!paramBuild.get()) {
-        MAPF_ERR("Failed to create a new OSSL_PARAM_BLD");
-        return;
-    }
-
-    // Set the prime and generator
-    if (!OSSL_PARAM_BLD_push_BN(paramBuild.get(), OSSL_PKEY_PARAM_FFC_P, p.get()) ||
-        !OSSL_PARAM_BLD_push_BN(paramBuild.get(), OSSL_PKEY_PARAM_FFC_G, g.get())) {
-        MAPF_ERR("Failed to set prime and generator in OSSL_PARAM_BLD");
-        return;
-    }
-
-    // Convert to OSSL_PARAM
-    std::unique_ptr<OSSL_PARAM, decltype(&OSSL_PARAM_free)> param(
-        OSSL_PARAM_BLD_to_param(paramBuild.get()), &OSSL_PARAM_free);
-    if (!param.get()) {
-        MAPF_ERR("Failed to convert OSSL_PARAM_BLD to OSSL_PARAM");
-        return;
-    }
-
-    // Create the key context
-    std::unique_ptr<EVP_PKEY_CTX, decltype(&EVP_PKEY_CTX_free)> keyCtx(
-        EVP_PKEY_CTX_new_from_name(nullptr, "DHX", nullptr), &EVP_PKEY_CTX_free);
-    if (!keyCtx.get()) {
-        MAPF_ERR("Failed to create EVP_PKEY context");
-        return;
-    }
-
-    // Initialize the context.
-    if (EVP_PKEY_fromdata_init(keyCtx.get()) <= 0) {
-        MAPF_ERR("Failed to initialize EVP_PKEY context");
-        return;
-    }
-    // Create the domain parameter key.
-    EVP_PKEY *domainParamKey = nullptr;
-    if (EVP_PKEY_fromdata(keyCtx.get(), &domainParamKey, EVP_PKEY_KEY_PARAMETERS, param.get()) <=
-        0) {
-        MAPF_ERR("Failed to create EVP_PKEY");
-        return;
-    }
-
-    // Create keypair
-    std::unique_ptr<EVP_PKEY_CTX, decltype(&EVP_PKEY_CTX_free)> keyGenerationCtx(
-        EVP_PKEY_CTX_new_from_pkey(nullptr, domainParamKey, nullptr), &EVP_PKEY_CTX_free);
-    if (!keyGenerationCtx.get()) {
-        MAPF_ERR("Failed to create keyGeneration context");
-        return;
-    }
-    if (EVP_PKEY_keygen_init(keyGenerationCtx.get()) <= 0) {
-        MAPF_ERR("Failed to initialize key generation");
-        return;
-    }
-    if (EVP_PKEY_generate(keyGenerationCtx.get(), &m_evp) <= 0) {
-        MAPF_ERR("Failed to generate DH key pair");
-        return;
-    }
-
-    BIGNUM *pub_key = nullptr;
-    if (EVP_PKEY_get_bn_param(m_evp, OSSL_PKEY_PARAM_PUB_KEY, &pub_key) != 1) {
-        MAPF_ERR("Failed to get the public key");
-        return;
-    }
-
-    m_pubkey_length = BN_num_bytes(pub_key);
-    m_pubkey        = new uint8_t[m_pubkey_length];
-    if (0 == BN_bn2bin(pub_key, m_pubkey)) {
-        MAPF_ERR("Failed to convert public key");
-        return;
-    }
-    BN_free(pub_key);
-
-    if (RAND_bytes(m_nonce, sizeof(m_nonce)) != 1) {
-        MAPF_ERR("Failed to generate nonce");
-        return;
-    }
-
-    MAPF_INFO("EVP keypair generated");
-}
-
-diffie_hellman::~diffie_hellman()
-{
-    delete[] m_pubkey;
-    if (m_evp != nullptr) {
-        EVP_PKEY_free(m_evp);
-    }
-}
-
-bool diffie_hellman::create_peer_EVPKey(
-    const uint8_t *remote_pubkey, size_t remote_pubkey_length,
-    std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> *peerPubKey) const
-{
-
-    std::unique_ptr<BIGNUM, decltype(&BN_free)> p(BN_bin2bn(dh1536_p, sizeof(dh1536_p), nullptr),
-                                                  &BN_free);
-    std::unique_ptr<BIGNUM, decltype(&BN_free)> g(BN_bin2bn(dh1536_g, sizeof(dh1536_g), nullptr),
-                                                  &BN_free);
-
-    std::unique_ptr<BIGNUM, decltype(&BN_clear_free)> bigNumPeerPublicKey(
-        BN_bin2bn(remote_pubkey, remote_pubkey_length, nullptr), &BN_clear_free);
-    if (!bigNumPeerPublicKey.get()) {
-        MAPF_ERR("Failed to convert remote_pubkey to bignum");
-        return false;
-    }
-
-    // Create the OSSL_PARAM_BLD.
-    std::unique_ptr<OSSL_PARAM_BLD, decltype(&OSSL_PARAM_BLD_free)> paramBuild{
-        OSSL_PARAM_BLD_new(), &OSSL_PARAM_BLD_free};
-    if (!paramBuild.get()) {
-        MAPF_ERR("Failed to allocate OSSL_PARAM builder");
-        return false;
-    }
-
-    // Set public key, prime and generator
-    if (!OSSL_PARAM_BLD_push_BN(paramBuild.get(), OSSL_PKEY_PARAM_PUB_KEY,
-                                bigNumPeerPublicKey.get())) {
-        MAPF_ERR("Failed to set public key to OSSL_PARAM builder");
-        return false;
-    }
-    if (!OSSL_PARAM_BLD_push_BN(paramBuild.get(), OSSL_PKEY_PARAM_FFC_P, p.get()) ||
-        !OSSL_PARAM_BLD_push_BN(paramBuild.get(), OSSL_PKEY_PARAM_FFC_G, g.get())) {
-        MAPF_ERR("Failed to set p or g value in OSSL_PARAM builder");
-        return false;
-    }
-
-    std::unique_ptr<OSSL_PARAM, decltype(&OSSL_PARAM_free)> param{
-        OSSL_PARAM_BLD_to_param(paramBuild.get()), &OSSL_PARAM_free};
-    if (!param.get()) {
-        MAPF_ERR("Failed to create public key, OSSL_PARAM generation failed");
-        return false;
-    }
-
-    std::unique_ptr<EVP_PKEY_CTX, decltype(&EVP_PKEY_CTX_free)> peerPublicKeyCtx{
-        EVP_PKEY_CTX_new_from_name(nullptr, "DHX", nullptr), &EVP_PKEY_CTX_free};
-    if (!peerPublicKeyCtx.get()) {
-        MAPF_ERR("Failed to create public key, EVP_PKEY context generation failed");
-        return false;
-    }
-
-    if (EVP_PKEY_fromdata_init(peerPublicKeyCtx.get()) <= 0) {
-        MAPF_ERR("Failed to create public key, EVP_PKEY_fromdata_init failed");
-        return false;
-    }
-
-    EVP_PKEY *tmp = nullptr;
-    if (EVP_PKEY_fromdata(peerPublicKeyCtx.get(), &tmp, EVP_PKEY_PUBLIC_KEY, param.get()) <= 0) {
-        MAPF_ERR("Failed to create public key, EVP_PKEY_fromdata failed");
-        return false;
-    }
-
-    peerPubKey->reset(tmp);
-
-    return true;
-}
-
-bool diffie_hellman::compute_key(uint8_t *key, size_t &key_length, const uint8_t *remote_pubkey,
-                                 size_t remote_pubkey_length) const
-{
-
-    MAPF_DBG("Computing DH shared key");
-
-    // Create remote EVP key from remote_pubkey
-    std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> remoteEVPKey(EVP_PKEY_new(),
-                                                                     &EVP_PKEY_free);
-    if (!create_peer_EVPKey(remote_pubkey, remote_pubkey_length, &remoteEVPKey)) {
-        MAPF_ERR("Failed to create public EVP key");
-        return false;
-    }
-
-    std::unique_ptr<EVP_PKEY_CTX, decltype(&EVP_PKEY_CTX_free)> derivationCtx(
-        EVP_PKEY_CTX_new(m_evp, nullptr), &EVP_PKEY_CTX_free);
-    if (!derivationCtx) {
-        MAPF_ERR("Failed to allocate key derivation context");
-        return false;
-    }
-
-    if (EVP_PKEY_derive_init(derivationCtx.get()) <= 0) {
-        MAPF_ERR("Failed to initialize key derivation context");
-        return false;
-    }
-
-    if (EVP_PKEY_derive_set_peer(derivationCtx.get(), remoteEVPKey.get()) <= 0) {
-        MAPF_ERR("Failed to set public key in EVP context");
-        return false;
-    }
-
-    if (EVP_PKEY_derive(derivationCtx.get(), key, &key_length) <= 0) {
-        MAPF_ERR("Failed to derrive shared key");
-        return false;
-    }
-    if (key_length == 0) {
-        MAPF_ERR("Failed to compute DH shared key, keylength is zero");
+    // Zero padded to the size of p, as required by WSC for the DHKey
+    key_length = sizeof(dh1536_p);
+    if (mbedtls_mpi_write_binary(&k, key, key_length) != 0) {
+        MAPF_ERR("Failed to compute DH shared key");
         return false;
     }
 
     return true;
 }
-#endif
 
 bool create_iv(uint8_t *iv, unsigned iv_length)
 {
     return generate_random_bytestream(iv, iv_length);
 }
 
-sha256::sha256() : m_ctx(EVP_MD_CTX_new())
+sha256::sha256() : m_ctx(new mbedtls_sha256_context)
 {
-    if (!EVP_DigestInit_ex(m_ctx, EVP_sha256(), NULL)) {
+    mbedtls_sha256_init(m_ctx);
+    if (mbedtls_sha256_starts(m_ctx, 0) != 0) {
         MAPF_ERR("Failed to create sha256");
-        EVP_MD_CTX_free(m_ctx);
+        mbedtls_sha256_free(m_ctx);
+        delete m_ctx;
         m_ctx = nullptr;
     }
 }
 
-sha256::~sha256() { EVP_MD_CTX_free(m_ctx); }
+sha256::~sha256()
+{
+    if (m_ctx) {
+        mbedtls_sha256_free(m_ctx);
+        delete m_ctx;
+    }
+}
 
 bool sha256::update(const uint8_t *message, size_t message_length)
 {
     if (!m_ctx) {
         return false;
     }
-    return EVP_DigestUpdate(m_ctx, message, message_length);
+    return mbedtls_sha256_update(m_ctx, message, message_length) == 0;
 }
 
 bool sha256::digest(uint8_t *digest)
@@ -418,23 +258,18 @@ bool sha256::digest(uint8_t *digest)
     if (!m_ctx) {
         return false;
     }
-    unsigned int digest_length = 32;
-    return EVP_DigestFinal(m_ctx, digest, &digest_length);
+    return mbedtls_sha256_finish(m_ctx, digest) == 0;
 }
 
+/* AES-128-CBC with PKCS#7 padding */
 bool aes_encrypt(const uint8_t *key, const uint8_t *iv, uint8_t *plaintext, int plen,
                  uint8_t *ciphertext, int &clen)
 {
-    EVP_CIPHER_CTX *ctx;
-    int len;
-
     /* Verify that the ciphertext buffer has enough storage room
-     * for block size alignment padding which will be added
-     * during encryption, which is up to plen + cipher_block_size -1
-     * for the update, and another cipher_block_size for the final one.
+     * for the block size alignment padding.
      */
     int padlen = 16 - (plen % 16);
-    if (clen < plen + padlen) {
+    if (plen < 0 || clen < plen + padlen) {
         LOG(ERROR) << "Insufficient room for padding in ciphertext buffer" << std::endl
                    << "plaintext len: " << plen << std::endl
                    << "ciphertext len: " << clen << std::endl
@@ -442,90 +277,71 @@ bool aes_encrypt(const uint8_t *key, const uint8_t *iv, uint8_t *plaintext, int 
         return false;
     }
 
-    ctx = EVP_CIPHER_CTX_new();
-    if (NULL == ctx) {
-        MAPF_ERR("Failed to create context");
+    std::copy_n(plaintext, plen, ciphertext);
+    std::fill_n(ciphertext + plen, padlen, static_cast<uint8_t>(padlen));
+
+    uint8_t iv_copy[16];
+    std::copy_n(iv, sizeof(iv_copy), iv_copy);
+
+    mbedtls_aes_context ctx;
+    mbedtls_aes_init(&ctx);
+    bool ok = mbedtls_aes_setkey_enc(&ctx, key, 128) == 0 &&
+              mbedtls_aes_crypt_cbc(&ctx, MBEDTLS_AES_ENCRYPT, plen + padlen, iv_copy, ciphertext,
+                                    ciphertext) == 0;
+    mbedtls_aes_free(&ctx);
+
+    if (!ok) {
+        MAPF_ERR("AES encryption failed");
         return false;
     }
-
-    if (EVP_EncryptInit_ex(ctx, EVP_aes_128_cbc(), NULL, key, iv) != 1) {
-        MAPF_ERR("EVP_EncryptInit_ex Failed");
-        EVP_CIPHER_CTX_free(ctx);
-        return false;
-    }
-
-    /*
-     * Provide the message to be encrypted, and obtain the encrypted output.
-     * EVP_EncryptUpdate() encrypts inl bytes from the buffer in and writes
-     * the encrypted version to out. The amount of data written depends on
-     * the block alignment of the encrypted data: as a result the amount of
-     * data written may be anything from zero bytes to
-     * (inl + cipher_block_size - 1) so out should contain sufficient room.
-     */
-    if (EVP_EncryptUpdate(ctx, ciphertext, &len, plaintext, plen) != 1) {
-        MAPF_ERR("EVP_EncryptUpdate Failed");
-        EVP_CIPHER_CTX_free(ctx);
-        return false;
-    }
-
-    if (EVP_EncryptFinal_ex(ctx, ciphertext + len, &clen) != 1) {
-        MAPF_ERR("EVP_EncryptFinal_ex Failed. clen=" << clen);
-        EVP_CIPHER_CTX_free(ctx);
-        return false;
-    }
-    clen += len;
-
-    EVP_CIPHER_CTX_free(ctx);
+    clen = plen + padlen;
     return true;
 }
 
 bool aes_decrypt(const uint8_t *key, const uint8_t *iv, uint8_t *ciphertext, int clen,
                  uint8_t *plaintext, int &plen)
 {
-    EVP_CIPHER_CTX *ctx;
-    int len;
-
     /*
-     * The decrypt operation will fail if  the final block is not correctly formatted.
-     * This check requires the output buffer to have sufficient room for this check
-     * which is (inl + cipher_block_size), which is clen + 16 in this case (aes128).
+     * Same requirement as with the previous OpenSSL implementation: the
+     * output buffer must have room for clen + one block.
      */
     if (plen < clen + 16) {
         LOG(ERROR) << "Insufficient room for final block (padding) format check";
         return false;
     }
-
-    ctx = EVP_CIPHER_CTX_new();
-    if (NULL == ctx) {
-        MAPF_ERR("Failed to create context");
+    if (clen <= 0 || clen % 16 != 0) {
+        MAPF_ERR("AES decryption failed: bad ciphertext length " << clen);
         return false;
     }
 
-    if (EVP_DecryptInit_ex(ctx, EVP_aes_128_cbc(), NULL, key, iv) != 1) {
-        MAPF_ERR("EVP_DecryptInit_ex Failed");
-        EVP_CIPHER_CTX_free(ctx);
+    uint8_t iv_copy[16];
+    std::copy_n(iv, sizeof(iv_copy), iv_copy);
+
+    mbedtls_aes_context ctx;
+    mbedtls_aes_init(&ctx);
+    bool ok = mbedtls_aes_setkey_dec(&ctx, key, 128) == 0 &&
+              mbedtls_aes_crypt_cbc(&ctx, MBEDTLS_AES_DECRYPT, clen, iv_copy, ciphertext,
+                                    plaintext) == 0;
+    mbedtls_aes_free(&ctx);
+
+    if (!ok) {
+        MAPF_ERR("AES decryption failed");
         return false;
     }
 
-    if (EVP_DecryptUpdate(ctx, plaintext, &len, ciphertext, clen) != 1) {
-        MAPF_ERR("EVP_DecryptUpdate Failed");
-        EVP_CIPHER_CTX_free(ctx);
+    // Check and strip the PKCS#7 padding
+    uint8_t padlen = plaintext[clen - 1];
+    if (padlen == 0 || padlen > 16) {
+        MAPF_ERR("AES decryption failed: bad padding");
         return false;
     }
-    plen = len;
-
-    /*
-     * Finalise the decryption. Further plaintext bytes may be written at
-     * this stage.
-     */
-    if (EVP_DecryptFinal_ex(ctx, plaintext + plen, &len) != 1) {
-        MAPF_ERR("EVP_DecryptFinal_ex Failed");
-        EVP_CIPHER_CTX_free(ctx);
-        return false;
+    for (int i = clen - padlen; i < clen; i++) {
+        if (plaintext[i] != padlen) {
+            MAPF_ERR("AES decryption failed: bad padding");
+            return false;
+        }
     }
-    plen += len;
-
-    EVP_CIPHER_CTX_free(ctx);
+    plen = clen - padlen;
     return true;
 }
 

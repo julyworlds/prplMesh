@@ -9,19 +9,11 @@
 #ifndef ENCRYPTION_H_
 #define ENCRYPTION_H_
 
-#include <openssl/bn.h>
-#include <openssl/engine.h>
-#include <openssl/evp.h>
-#include <openssl/ossl_typ.h>
-
 #include <cstddef>
 #include <cstdint>
 
-#if OPENSSL_VERSION_NUMBER >= 0x30000000L
-#include <memory>
-#include <openssl/core_names.h>
-#include <openssl/param_build.h>
-#endif
+// Crypto backend: mbed TLS (kept out of this header on purpose)
+struct mbedtls_sha256_context;
 
 namespace mapf {
 
@@ -45,7 +37,7 @@ public:
     bool digest(uint8_t *digest);
 
 private:
-    EVP_MD_CTX *m_ctx;
+    mbedtls_sha256_context *m_ctx;
 };
 
 ///
@@ -65,19 +57,6 @@ public:
     ~diffie_hellman();
 
     diffie_hellman &operator=(const diffie_hellman &) = delete;
-
-#if OPENSSL_VERSION_NUMBER >= 0x30000000L
-    /**
-     * @brief Creates remote EVP key from a public_key string
-     *
-     * @param[in] remote_pubkey The remote public key
-     * @param[in] remote_pubkey_length Length of the remote public key
-     * @param[out] peerPubKey The generated public key of the peer
-     * @return true if successful, false if not.
-     */
-    bool create_peer_EVPKey(const uint8_t *remote_pubkey, size_t remote_pubkey_length,
-                            std::unique_ptr<EVP_PKEY, decltype(&EVP_PKEY_free)> *peerPubKey) const;
-#endif
 
     /**
      * @brief Compute the shared secret key
@@ -120,17 +99,10 @@ public:
     static const size_t max_pubkey_length = 192;
 
 private:
-#if OPENSSL_VERSION_NUMBER < 0x30000000L
     /**
-    * OpenSSL Diffie-Hellman state structure.
-    */
-    DH *m_dh;
-#else
-    /**
-    * OpenSSL EVP state structure.
-    */
-    EVP_PKEY *m_evp;
-#endif
+     * Private exponent, big endian. Only valid if m_pubkey is set.
+     */
+    uint8_t m_privkey[192];
     /**
      * If keypair generation failed in the constructor, this will be @a nullptr.
      */
