@@ -164,7 +164,8 @@ void optimal_path_task::work()
         if (!sta_support_11k && database.settings_client_11k_roaming()) {
             auto host_agent = database.get_agent_by_radio_uid(tlvf::mac_from_string(current_hostap));
             auto caps       = database.get_sta_current_capabilities(sta_mac);
-            bool known_no   = caps && caps->valid && (caps->rrm_supported == 0);
+            bool known_no   = (caps && caps->valid && (caps->rrm_supported == 0)) ||
+                            station->beacon_report_unresponsive;
             if (host_agent && !host_agent->is_prplmesh && !known_no) {
                 TASK_LOG(DEBUG) << sta_mac << " is on a non-prplMesh agent, trying 11k";
                 sta_support_11k = true;
@@ -536,6 +537,13 @@ void optimal_path_task::work()
             valid_beacon_measurement_report_count * 100.0 / potential_11k_aps.size();
         TASK_LOG(DEBUG) << "responsiveness_precentage_11k: " << int(responsiveness_precentage_11k)
                         << "%";
+
+        if (valid_beacon_measurement_report_count == 0) {
+            // Not a single report (station or agent doesn't do 11k): don't
+            // try 11k again for it, use cross measurements from now on.
+            TASK_LOG(INFO) << sta_mac << " sent no 11k beacon report, not asking again";
+            station->beacon_report_unresponsive = true;
+        }
 
         if (responsiveness_precentage_11k < RESPONSIVENESS_PRECENT_11K_THRESHOLD) {
             TASK_LOG(DEBUG) << "11k measurement request responsiveness is less than "
