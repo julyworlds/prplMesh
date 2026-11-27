@@ -17,6 +17,7 @@
 import argparse
 import sys
 import os
+import re
 import yaml
 import yaml.constructor
 import pprint
@@ -2052,42 +2053,19 @@ class TlvF:
         self.insertLineH(insert_name, insert_marker, "%sbool finalize() override;" %
                          self.getIndentation(2))
 
+        # The checks and the inner list handling live in
+        # BaseClass::finalize_begin() so they are not duplicated per class.
         self.insertLineCpp(insert_name, insert_marker, "bool %s::finalize()" % (name))
         self.insertLineCpp(insert_name, insert_marker, "{")
         self.insertLineCpp(insert_name, insert_marker,
-                           "%sif (m_parse__) {" % (self.getIndentation(1)))
+                           "%ssize_t tailroom;" % (self.getIndentation(1)))
         self.insertLineCpp(insert_name, insert_marker,
-                           '%sTLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";' % self.getIndentation(2))
-        self.insertLineCpp(insert_name, insert_marker, "%sreturn true;" % self.getIndentation(2))
-        self.insertLineCpp(insert_name, insert_marker, "%s}" % self.getIndentation(1))
+                           "%sint ret = finalize_begin(tailroom);" % (self.getIndentation(1)))
         self.insertLineCpp(insert_name, insert_marker,
-                           "%sif (m_finalized__) {" % (self.getIndentation(1)))
-        self.insertLineCpp(insert_name, insert_marker,
-                           '%sTLVF_LOG(DEBUG) << "finalize() called for already finalized class";' % self.getIndentation(2))
-        self.insertLineCpp(insert_name, insert_marker, "%sreturn true;" % self.getIndentation(2))
-        self.insertLineCpp(insert_name, insert_marker, "%s}" % self.getIndentation(1))
-        self.insertLineCpp(insert_name, insert_marker,
-                           "%sif (!isPostInitSucceeded()) {" % (self.getIndentation(1)))
-        self.insertLineCpp(insert_name, insert_marker,
-                           '%sTLVF_LOG(ERROR) << "post init check failed";' % self.getIndentation(2))
-        self.insertLineCpp(insert_name, insert_marker, "%sreturn false;" % self.getIndentation(2))
-        self.insertLineCpp(insert_name, insert_marker, "%s}" % self.getIndentation(1))
-        self.insertLineCpp(insert_name, insert_marker,
-                           "%sif (m_inner__) {" % (self.getIndentation(1)))
-        self.insertLineCpp(insert_name, insert_marker,
-                           "%sif (!m_inner__->finalize()) {" % self.getIndentation(2))
-        self.insertLineCpp(insert_name, insert_marker,
-                           '%sTLVF_LOG(ERROR) << "m_inner__->finalize() failed";' % self.getIndentation(3))
-        self.insertLineCpp(insert_name, insert_marker, "%sreturn false;" % self.getIndentation(3))
-        self.insertLineCpp(insert_name, insert_marker, "%s}" % self.getIndentation(2))
-        self.insertLineCpp(insert_name, insert_marker,
-                           "%sauto tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();" % self.getIndentation(2))
-        self.insertLineCpp(insert_name, insert_marker,
-                           "%sm_buff_ptr__ -= tailroom;" % (self.getIndentation(2)))
+                           "%sif (ret <= 0) { return ret == 0; }" % (self.getIndentation(1)))
         if obj_meta.is_tlv_class:
             self.insertLineCpp(insert_name, insert_marker,
-                               "%s*m_length -= tailroom;" % (self.getIndentation(2)))
-        self.insertLineCpp(insert_name, insert_marker, "%s}" % self.getIndentation(1))
+                               "%s*m_length -= tailroom;" % (self.getIndentation(1)))
         self.insertLineCpp(insert_name, insert_marker, "%sclass_swap();" % (self.getIndentation(1)))
         self.insertLineCpp(insert_name, insert_marker, "%sm_finalized__ = true;" %
                            (self.getIndentation(1)))
@@ -2243,6 +2221,26 @@ class TlvF:
             return False
         return True
 
+    BUFF_INC_IF_RE = re.compile(r'^(\s*)if \((.*)!buffPtrIncrementSafe\((.*)\)\) \{$')
+    BUFF_INC_LOG_RE = re.compile(r'^\s*LOG\(ERROR\) << "buffPtrIncrementSafe\(" << std::dec << .* << "\) Failed!";$')
+
+    def compactBuffIncrementLogs(self, code_lines):
+        # "if (!buffPtrIncrementSafe(x)) { LOG(ERROR) << ...; return false; }"
+        # -> "if (!buffPtrIncrementSafeOrLog(x)) { return false; }"
+        out = []
+        i = 0
+        while i < len(code_lines):
+            line = code_lines[i]
+            m = self.BUFF_INC_IF_RE.match(line)
+            if m and i + 1 < len(code_lines) and self.BUFF_INC_LOG_RE.match(code_lines[i + 1]):
+                out.append("%sif (%s!buffPtrIncrementSafeOrLog(%s)) {" %
+                           (m.group(1), m.group(2), m.group(3)))
+                i += 2
+                continue
+            out.append(line)
+            i += 1
+        return out
+
     def writeFile(self, code_lines, file_suffix):
         if file_suffix == ".h":
             file_path = os.path.join(self.conf_output_path_include, self.yaml_path)
@@ -2287,6 +2285,8 @@ class TlvF:
                     tmp_list.append(inc_name)
                     self.insertLineH("", self.CODE_INCLUDE_INSERT, '#include %s' % inc_name)
 
+        if file_suffix != ".h":
+            code_lines = self.compactBuffIncrementLogs(code_lines)
         lines.extend(code_lines)
 
         # write code
