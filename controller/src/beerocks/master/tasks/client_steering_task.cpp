@@ -321,16 +321,10 @@ bool client_steering_task::steer_sta()
              * Temporay fix: when steering station supporting 11v,
              * do not disallow station on the original bss to let btm happen before deauth,
              */
+            // Never block the client on the BSS it is connected to: if it
+            // declines the BSS transition request it must be able to stay.
             if (tlvf::mac_to_string(bss.first) == m_original_bssid) {
-
-                /*
-                 * consider BTM support in current station capabilities (when available)
-                 * independently from updated 11v responsiveness
-		         */
-                auto cur_sta_cap = m_database.get_sta_current_capabilities(m_sta_mac);
-                if (cur_sta_cap && cur_sta_cap->btm_supported) {
-                    continue;
-                }
+                continue;
             }
 
             // Send 17.1.27	Client Association Control Request : Block

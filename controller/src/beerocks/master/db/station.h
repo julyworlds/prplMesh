@@ -158,7 +158,7 @@ public:
     };
 
     std::shared_ptr<sta_stats_params> stats_info = std::make_shared<sta_stats_params>();
-    beerocks::message::sRadioCapabilities *capabilities;
+    beerocks::message::sRadioCapabilities *capabilities = nullptr;
     beerocks::message::sRadioCapabilities m_sta_6ghz_capabilities;
     beerocks::message::sRadioCapabilities m_sta_5ghz_capabilities;
     beerocks::message::sRadioCapabilities m_sta_24ghz_capabilities;

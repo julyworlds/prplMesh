@@ -1572,44 +1572,30 @@ void optimal_path_task::work()
         state                = WAIT_FOR_HANDOVER;
         int steering_task_id = 0;
 
-        std::string method = " 11v (BTM) ";
-        if (!database.get_node_11v_capability(*station)) {
-            method = std::string(" Legacy ");
+        // Clients are only ever asked to move (802.11v BSS transition). One
+        // that doesn't support it is left alone: never disconnected or
+        // blocked to force it to another access point, and the request
+        // never carries "disassociation imminent" (hostapd would then
+        // disassociate it when the timer expires).
+        auto caps         = database.get_sta_current_capabilities(sta_mac);
+        bool btm_known_no = caps && caps->valid && !caps->btm_supported;
+        if (!database.get_node_11v_capability(*station) || btm_known_no) {
+            TASK_LOG(INFO) << "optimal_path_task: " << sta_mac
+                           << " does not support 11v, not steering it to " << chosen_bssid;
+            finish();
+            break;
         }
 
+        std::string method = " 11v (BTM) ";
         if (is_force_steer) {
             chosen_method.append(" [forced steering] ");
         }
         chosen_method.append(" [optimal_path_task] ");
-        if (database.get_node_11v_capability(*station) && !is_force_steer) {
-            if (sticky_roaming_rssi <= database.config.roaming_sticky_client_rssi_threshold) {
-                TASK_LOG(DEBUG) << "optimal_path_task: steering with disassociate imminent, sta "
-                                << sta_mac << " steer from BSSID " << current_hostap_vap
-                                << " to BSSID " << chosen_bssid;
-                bool disassoc_imminent = true;
-                method.append(" [with imminent] ");
-                steering_task_id =
-                    son_actions::steer_sta(database, cmdu_tx, tasks, sta_mac, chosen_bssid,
-                                           chosen_method, method, disassoc_imminent);
-            } else {
-                TASK_LOG(DEBUG) << "optimal_path_task: steering without disassociate imminent, sta "
-                                << sta_mac << " steer from BSSID " << current_hostap_vap
-                                << " to BSSID " << chosen_bssid;
-                bool disassoc_imminent = false;
-                steering_task_id =
-                    son_actions::steer_sta(database, cmdu_tx, tasks, sta_mac, chosen_bssid,
-                                           chosen_method, method, disassoc_imminent);
-            }
-        } else if (database.settings_legacy_client_roaming()) {
-            TASK_LOG(DEBUG) << "optimal_path_task: steering with disassociate imminent, sta "
-                            << sta_mac << " steer from BSSID " << current_hostap_vap << " to BSSID "
-                            << chosen_bssid;
-            bool disassoc_imminent = true;
-            method.append(" [imminent] ");
-            steering_task_id =
-                son_actions::steer_sta(database, cmdu_tx, tasks, sta_mac, chosen_bssid,
-                                       chosen_method, method, disassoc_imminent);
-        }
+        TASK_LOG(DEBUG) << "optimal_path_task: steering sta " << sta_mac << " from BSSID "
+                        << current_hostap_vap << " to BSSID " << chosen_bssid;
+        bool disassoc_imminent = false;
+        steering_task_id = son_actions::steer_sta(database, cmdu_tx, tasks, sta_mac, chosen_bssid,
+                                                  chosen_method, method, disassoc_imminent);
 
         wait_for_task_end(steering_task_id, 30000);
 
