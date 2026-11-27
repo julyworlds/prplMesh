@@ -84,6 +84,10 @@ private:
     ieee1905_1::CmduMessageTx &cert_cmdu_tx;
     task_pool &tasks;
     std::chrono::steady_clock::time_point last_query_request{};
+    std::chrono::steady_clock::time_point last_ap_metrics_query{};
+
+    /** @brief Send an AP Metrics Query for all BSSes of every connected agent. */
+    void send_ap_metrics_queries();
 
     /**
      * @brief Prints all link metric and its sub parameters according to supplied map.
