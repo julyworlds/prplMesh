@@ -844,9 +844,10 @@ bool topology_task::handle_associated_clients_tlv(ieee1905_1::CmduMessageRx &cmd
         wfa_map::cBssInfo &bss = std::get<1>(assoc_client_tlv->bss_list(i));
         for (int j = 0; j < bss.clients_associated_list_length(); j++) {
             wfa_map::cClientInfo &client = std::get<1>(bss.clients_associated_list(j));
-            // Don't handle MLD STA
+            // Don't handle MLD STA. A client the controller doesn't know yet
+            // (already associated when prplMesh started) must be added too.
             auto station = database.m_stations.get(client.mac());
-            if (station && !station->is_mld) {
+            if (!station || !station->is_mld) {
                 current_connected[client.mac()] = bss.bssid();
             }
         }
@@ -860,7 +861,22 @@ bool topology_task::handle_associated_clients_tlv(ieee1905_1::CmduMessageRx &cmd
             continue;
         }
 
-        database.add_station(agent.al_mac, mac, bssid);
+        auto station = database.add_station(agent.al_mac, mac, bssid);
+        if (!station) {
+            LOG(ERROR) << "Failed to add associated client " << mac;
+            continue;
+        }
+
+        // Only reported here (e.g. associated before prplMesh started): mark it
+        // connected the same way a Client Association Event does, otherwise it
+        // stays out of the topology and can't be steered.
+        auto radio = database.get_radio_by_bssid(bssid);
+        if (radio) {
+            database.set_sta_wifi_channel(mac, database.get_radio_wifi_channel(radio->radio_uid));
+        }
+        database.set_sta_backhaul_iface_type(mac, beerocks::IFACE_TYPE_WIFI_UNSPECIFIED);
+        son_actions::handle_completed_connection(database, cmdu_tx, tasks,
+                                                 tlvf::mac_to_string(mac));
     }
 
     // Remove previously connected stations that are not connected anymore
