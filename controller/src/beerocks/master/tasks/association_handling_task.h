@@ -31,6 +31,8 @@ protected:
         override;
 
 private:
+    /** @brief Store the 11k probe result in the station capabilities if it was unknown. */
+    void record_11k_probe_result(bool supported);
     void finalize_new_connection();
 
     db &database;

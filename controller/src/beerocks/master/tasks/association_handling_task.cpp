@@ -365,6 +365,7 @@ void association_handling_task::handle_response(std::string mac,
             }
             database.set_sta_beacon_measurement_support_level(
                 sta_mac, beerocks::eBeaconMeasurementSupportLevel(support_level));
+            record_11k_probe_result(true);
             state = REQUEST_RSSI_MEASUREMENT_WAIT;
             break;
         }
@@ -481,6 +482,7 @@ void association_handling_task::handle_responses_timeout(
                             << " as beacon measurement unsupported ";
             database.set_sta_beacon_measurement_support_level(sta_mac,
                                                               beerocks::BEACON_MEAS_UNSUPPORTED);
+            record_11k_probe_result(false);
             state = REQUEST_RSSI_MEASUREMENT_WAIT;
         }
         break;
@@ -489,5 +491,17 @@ void association_handling_task::handle_responses_timeout(
         TASK_LOG(ERROR) << "Unknown state: " << int(state);
         break;
     }
+    }
+}
+
+void association_handling_task::record_11k_probe_result(bool supported)
+{
+    // When the station's 11k support wasn't known (capabilities not taken
+    // from its association frame), keep what the probe found so BML and the
+    // web UI show it.
+    auto station = database.get_station(tlvf::mac_from_string(sta_mac));
+    if (station && station->capabilities &&
+        station->capabilities->rrm_supported == beerocks::message::STA_CAPS_RRM_UNKNOWN) {
+        station->capabilities->rrm_supported = supported ? 1 : 0;
     }
 }
