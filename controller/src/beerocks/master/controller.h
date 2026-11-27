@@ -745,6 +745,9 @@ private:
 
     db &database;
     task_pool m_task_pool;
+
+    /** Earliest time each roaming candidate may be evaluated again. */
+    std::unordered_map<sMacAddr, std::chrono::steady_clock::time_point> m_roaming_next_check;
     periodic_operation_pool operations;
     beerocks::controller_ucc_listener m_controller_ucc_listener;
 
