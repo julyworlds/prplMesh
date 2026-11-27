@@ -2255,6 +2255,10 @@ void ApManager::handle_cmdu(ieee1905_1::CmduMessageRx &cmdu_rx)
     }
     case beerocks_message::
         ACTION_APMANAGER_HOSTAP_GENERATE_CLIENT_ASSOCIATION_NOTIFICATIONS_REQUEST: {
+        // Explicit request (the agent finished autoconfiguration): report all
+        // clients again, the periodic sweep may already have imported them
+        // while their notifications couldn't reach the controller.
+        ap_wlan_hal->request_full_connected_clients_sweep();
         m_generate_connected_clients_events = true;
         if (!ap_wlan_hal->pre_generate_connected_clients_events()) {
             LOG(WARNING) << "Failed to prepare for generate of clients connected events";

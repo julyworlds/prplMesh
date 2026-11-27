@@ -1463,6 +1463,19 @@ static std::shared_ptr<char> parse_sta_block(const std::string &reply, int vap_i
     }
     sta_caps_from_rates(supported_rates, msg->params.capabilities);
 
+    // 802.11v: BSS Transition bit (19) of the Extended Capabilities element,
+    // which hostapd prints as hex in ext_capab.
+    const auto &ext_capab = options["ext_capab"];
+    if (ext_capab.length() >= 6) {
+        auto byte2 = std::strtoul(ext_capab.substr(4, 2).c_str(), nullptr, 16);
+        msg->params.capabilities.btm_supported = (byte2 & 0x08) ? 1 : 0;
+    }
+    // 802.11k: hostapd's STA output has no RM Enabled Capabilities, so it is
+    // unknown here; let the controller try beacon reports.
+    msg->params.capabilities.rrm_supported         = beerocks::message::STA_CAPS_RRM_UNKNOWN;
+    msg->params.capabilities.beacon_report_active  = 1;
+    msg->params.capabilities.beacon_report_passive = 1;
+
     return msg_buff;
 }
 
@@ -1565,7 +1578,8 @@ bool ap_wlan_hal_nl80211::generate_connected_clients_events(
             }
 
             auto known = m_connected_clients.find(sta_mac);
-            if (known != m_connected_clients.end() && known->second == m_vap_id_in_progress) {
+            if (!m_full_sweep && known != m_connected_clients.end() &&
+                known->second == m_vap_id_in_progress) {
                 continue; // unchanged client: no duplicate event
             }
             m_connected_clients[sta_mac] = m_vap_id_in_progress;
@@ -1616,6 +1630,7 @@ bool ap_wlan_hal_nl80211::generate_connected_clients_events(
     m_clients_before_sweep.clear();
     m_enumerated_vaps.clear();
     m_handled_clients.clear();
+    m_full_sweep            = false;
     is_finished_all_clients = true;
     return true;
 }

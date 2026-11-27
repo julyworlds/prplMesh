@@ -98,6 +98,7 @@ public:
      */
     virtual bool pre_generate_connected_clients_events() override;
     virtual bool supports_connected_clients_reconciliation() const override { return true; }
+    virtual void request_full_connected_clients_sweep() override { m_full_sweep = true; }
 
     virtual bool start_wps_pbc() override;
     virtual bool set_mbo_assoc_disallow(const std::string &bssid, bool enable) override;
@@ -152,6 +153,7 @@ private:
     std::unordered_set<sMacAddr> m_handled_clients;
     std::unordered_map<sMacAddr, int> m_connected_clients;
     std::unordered_map<sMacAddr, int> m_clients_before_sweep;
+    bool m_full_sweep = false; // report unchanged clients too in the next sweep
     sMacAddr m_prev_client_mac = {};
     bool m_queried_first       = false;
     int m_vap_id_in_progress   = INVALID_VAP_ID;

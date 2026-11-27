@@ -478,6 +478,13 @@ public:
     virtual bool supports_connected_clients_reconciliation() const { return false; }
 
     /**
+     * @brief Make the next connected clients sweep report every client,
+     * including the ones already reported, e.g. because the earlier events
+     * were dropped while the agent was not linked to the controller yet.
+     */
+    virtual void request_full_connected_clients_sweep() {}
+
+    /**
      * @brief Start WPS PBC procedure on a given VAP 
      *
      * @param iface_name VAP interface on which to start WPS PBC
