@@ -2463,6 +2463,20 @@ bool Controller::handle_tlv_associated_sta_link_metrics(const sMacAddr &src_mac,
             station->stats_info->rx_rssi   = son::wireless_utils::convert_rssi_from_rcpi(rcpi);
             station->stats_info->timestamp = std::chrono::steady_clock::now();
         }
+
+        // Below the roaming threshold of its radio (see the Metric Reporting
+        // Policy): the station may be better served by another agent.
+        auto radio = database.get_radio_by_bssid(bssid_info.bssid);
+        if (station && !station->is_bSta() && radio && rcpi > 0 && rcpi <= beerocks::RCPI_MAX) {
+            auto threshold = radio->metric_reporting_policies.sta_reporting_rcpi_threshold;
+            if (threshold && rcpi < threshold) {
+                LOG(INFO) << "Roaming candidate " << sta_link_metric->sta_mac() << " on "
+                          << bssid_info.bssid << ": RSSI "
+                          << int(son::wireless_utils::convert_rssi_from_rcpi(rcpi))
+                          << " dBm below threshold "
+                          << int(son::wireless_utils::convert_rssi_from_rcpi(threshold)) << " dBm";
+            }
+        }
         if (!database.dm_set_sta_link_metrics(sta_link_metric->sta_mac(),
                                               bssid_info.downlink_estimated_mac_data_rate_mbps,
                                               bssid_info.uplink_estimated_mac_data_rate_mbps,

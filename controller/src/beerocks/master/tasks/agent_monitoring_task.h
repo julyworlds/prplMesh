@@ -72,6 +72,10 @@ private:
     ieee1905_1::CmduMessageTx &cmdu_tx;
     task_pool &tasks;
 
+    /** @brief Resend the Metric Reporting Policy where the roaming threshold derived from the mesh links changed. */
+    void update_mesh_rcpi_thresholds();
+    std::chrono::steady_clock::time_point m_next_rcpi_threshold_update{};
+
     struct sBssStats {
         uint32_t unicast_bytes_sent;
         uint32_t unicast_bytes_received;
