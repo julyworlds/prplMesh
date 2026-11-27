@@ -2807,6 +2807,18 @@ bool ApManager::hal_event_handler(bwl::base_wlan_hal::hal_event_ptr_t event_ptr)
         notification->bssid()        = msg->params.bssid;
         notification->capabilities() = msg->params.capabilities;
 
+        // On stock OpenWrt hostapd may not hand the (re)association frame to
+        // the HAL, and the STA-FIRST/STA-NEXT sweep of already connected
+        // stations carries no BSSID at all. A zero BSSID makes the agent drop
+        // the association (no radio matches it), so the client never reaches
+        // the controller. The VAP the station was reported on is known: use
+        // its MAC as the BSSID.
+        if (notification->bssid() == beerocks::net::network_utils::ZERO_MAC) {
+            notification->bssid() = tlvf::mac_from_string(vap_node->second.mac);
+            LOG(DEBUG) << "STA_Connected without BSSID, using VAP " << vap_node->second.bss
+                       << " BSSID " << notification->bssid();
+        }
+
         notification->multi_ap_profile()   = msg->params.multi_ap_profile;
         notification->is_mlo()             = msg->params.is_mlo;
         notification->mlo_modes()          = msg->params.mlo_modes;
