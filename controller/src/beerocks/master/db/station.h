@@ -159,6 +159,9 @@ public:
 
     std::shared_ptr<sta_stats_params> stats_info = std::make_shared<sta_stats_params>();
     beerocks::message::sRadioCapabilities *capabilities = nullptr;
+
+    /** No 11k beacon report ever came back for this station: stop asking. */
+    bool beacon_report_unresponsive = false;
     beerocks::message::sRadioCapabilities m_sta_6ghz_capabilities;
     beerocks::message::sRadioCapabilities m_sta_5ghz_capabilities;
     beerocks::message::sRadioCapabilities m_sta_24ghz_capabilities;
