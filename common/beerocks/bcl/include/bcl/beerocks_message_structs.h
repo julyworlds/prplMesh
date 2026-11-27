@@ -119,6 +119,12 @@ typedef struct sRadioCapabilities {
     }
 } __attribute__((packed)) sRadioCapabilities;
 
+// sRadioCapabilities::rrm_supported when it is unknown whether the station
+// supports Radio Measurement (capabilities not taken from its (re)association
+// frame, e.g. read from hostapd for a station associated before the agent
+// started). Callers that try 11k measurements treat it as "maybe".
+constexpr uint8_t STA_CAPS_RRM_UNKNOWN = 0xff;
+
 typedef struct sWifiChannel {
     uint8_t channel           = 0;
     int8_t noise              = 0;

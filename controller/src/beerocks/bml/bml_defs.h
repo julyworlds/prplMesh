@@ -173,6 +173,12 @@ struct BML_VAP_INFO {
 /**
  * A structure representing a node in the network map.
  */
+/* BML_NODE::client_caps */
+#define BML_CLIENT_CAPS_KNOWN 0x01 /* capabilities known (from the (re)association frame) */
+#define BML_CLIENT_CAPS_11K 0x02   /* 802.11k beacon reports (active or passive) */
+#define BML_CLIENT_CAPS_11V 0x04   /* 802.11v BSS transition management */
+#define BML_CLIENT_CAPS_11K_UNKNOWN 0x08 /* 802.11k support not known */
+
 struct BML_NODE {
 
     /* The type of the node (GW, IRE or CLIENT) */
@@ -217,8 +223,11 @@ struct BML_NODE {
     /* Wired/Wireless backhaul*/
     bool isWiFiBH;
 
+    /* Client capabilities, BML_CLIENT_CAPS_* (clients only) */
+    uint8_t client_caps;
+
     /* Reserved bytes for alignment */
-    uint8_t reserved[2];
+    uint8_t reserved[1];
 
     /* Extra information for the specific node. */
     union N_DATA {
