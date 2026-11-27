@@ -27,6 +27,9 @@ public:
     uint8_t *getStartBuffPtr();
     size_t getBuffRemainingBytes(void *start = nullptr);
     bool buffPtrIncrementSafe(size_t length);
+    // Same as buffPtrIncrementSafe(), but logs the failure. Used by the
+    // generated code so the error message exists once instead of per field.
+    bool buffPtrIncrementSafeOrLog(size_t length);
 
     size_t getLen();
     bool isInitialized();
@@ -56,6 +59,14 @@ public:
     }
 
 protected:
+    /**
+     * Common part of the generated finalize() methods.
+     * @return -1 on failure, 0 if there is nothing left to do (parsing or
+     * already finalized), 1 if the caller must adjust its length by
+     * @a tailroom, swap and mark itself finalized.
+     */
+    int finalize_begin(size_t &tailroom);
+
     uint8_t *m_buff__;
     uint8_t *m_buff_ptr__;
     const size_t m_buff_len__;

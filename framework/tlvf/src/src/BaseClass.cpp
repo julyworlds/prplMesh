@@ -42,3 +42,38 @@ bool BaseClass::buffPtrIncrementSafe(size_t length)
     m_buff_ptr__ += length;
     return true;
 }
+
+bool BaseClass::buffPtrIncrementSafeOrLog(size_t length)
+{
+    if (!buffPtrIncrementSafe(length)) {
+        LOG(ERROR) << "buffPtrIncrementSafe(" << std::dec << length << ") Failed!";
+        return false;
+    }
+    return true;
+}
+
+int BaseClass::finalize_begin(size_t &tailroom)
+{
+    tailroom = 0;
+    if (m_parse__) {
+        TLVF_LOG(DEBUG) << "finalize() called but m_parse__ is set";
+        return 0;
+    }
+    if (m_finalized__) {
+        TLVF_LOG(DEBUG) << "finalize() called for already finalized class";
+        return 0;
+    }
+    if (!isPostInitSucceeded()) {
+        TLVF_LOG(ERROR) << "post init check failed";
+        return -1;
+    }
+    if (m_inner__) {
+        if (!m_inner__->finalize()) {
+            TLVF_LOG(ERROR) << "m_inner__->finalize() failed";
+            return -1;
+        }
+        tailroom = m_inner__->getMessageBuffLength() - m_inner__->getMessageLength();
+        m_buff_ptr__ -= tailroom;
+    }
+    return 1;
+}
