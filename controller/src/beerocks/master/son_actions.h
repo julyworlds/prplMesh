@@ -58,6 +58,15 @@ public:
                                              const wireless_utils::sBssInfoConf &bss_info_conf);
     static bool send_cmdu_to_agent(const sMacAddr &dest_mac, ieee1905_1::CmduMessageTx &cmdu_tx,
                                    db &database, const std::string &radio_mac = std::string());
+
+    /**
+     * @brief Ask an agent for an 11k beacon measurement of one of its
+     * stations with an EasyMesh Beacon Metrics Query (for agents that don't
+     * understand the prplMesh vendor-specific 11k request).
+     */
+    static bool send_beacon_metrics_query(db &database, ieee1905_1::CmduMessageTx &cmdu_tx,
+                                          const sMacAddr &agent_mac,
+                                          const beerocks_message::sBeaconRequest11k &request);
     static bool send_ap_config_renew_msg(
         ieee1905_1::CmduMessageTx &cmdu_tx, db &database,
         const sMacAddr &dest_mac = beerocks::net::network_utils::MULTICAST_1905_MAC_ADDR);

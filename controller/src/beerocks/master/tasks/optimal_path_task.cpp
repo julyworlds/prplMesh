@@ -157,6 +157,20 @@ void optimal_path_task::work()
             database.settings_client_11k_roaming() &&
             (database.get_sta_beacon_measurement_support_level(sta_mac) != BEACON_MEAS_UNSUPPORTED);
 
+        // Stations of other EasyMesh agents are never probed for 11k by the
+        // association handling (it needs a prplMesh agent), so their support
+        // level stays "unsupported". Try 11k (EasyMesh Beacon Metrics Query)
+        // unless their capabilities say they don't support it.
+        if (!sta_support_11k && database.settings_client_11k_roaming()) {
+            auto host_agent = database.get_agent_by_radio_uid(tlvf::mac_from_string(current_hostap));
+            auto caps       = database.get_sta_current_capabilities(sta_mac);
+            bool known_no   = caps && caps->valid && (caps->rrm_supported == 0);
+            if (host_agent && !host_agent->is_prplmesh && !known_no) {
+                TASK_LOG(DEBUG) << sta_mac << " is on a non-prplMesh agent, trying 11k";
+                sta_support_11k = true;
+            }
+        }
+
         //// only for debug ////
         TASK_LOG(DEBUG) << "sta_support_11k=" << int(sta_support_11k);
         TASK_LOG(DEBUG) << "sta_support_beacon_measurement="
@@ -466,6 +480,22 @@ void optimal_path_task::work()
                     TASK_LOG(DEBUG)
                         << "requested 11K beacon measurement request from sta: " << sta_mac
                         << " on bssid: " << vap_mac;
+
+                    // Agents that aren't prplMesh only understand the
+                    // EasyMesh Beacon Metrics Query; the controller turns
+                    // the response into the reply expected here.
+                    auto host_agent = database.m_agents.get(current_agent_mac);
+                    if (host_agent && !host_agent->is_prplmesh) {
+                        database.std_beacon_query_task[tlvf::mac_from_string(sta_mac)] = id;
+                        son_actions::send_beacon_metrics_query(database, cmdu_tx,
+                                                               current_agent_mac,
+                                                               measurement_request);
+                        set_responses_timeout(database.config.optimal_path_beacon_timeout_msec);
+                        ++iterator_element_counter;
+                        ++potential_ap_iter;
+                        break;
+                    }
+
                     auto request = message_com::create_vs_message<
                         beerocks_message::cACTION_CONTROL_CLIENT_BEACON_11K_REQUEST>(cmdu_tx, id);
 
