@@ -3150,6 +3150,14 @@ bool db::is_vap_on_steer_list(const sMacAddr &bssid)
         return false;
     }
 
+    // The steer list names interfaces of prplMesh agents (hostapd ifnames).
+    // Other EasyMesh agents don't report interface names, so the list can't
+    // apply to them: their BSSes are always valid steering targets.
+    auto agent = get_agent_by_radio_uid(radio->radio_uid);
+    if (agent && !agent->is_prplmesh) {
+        return true;
+    }
+
     auto vap_name = get_radio_iface_name(radio->radio_uid);
     if (vap_name == "INVALID") {
         LOG(ERROR) << "vap name is invalid for bssid " << bssid;
