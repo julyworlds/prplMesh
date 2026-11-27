@@ -288,6 +288,32 @@ std::ptrdiff_t network_map::fill_bml_station_data(db &database, std::shared_ptr<
             tlvf::mac_to_array(parent_agent->al_mac, node->parent_bridge);
         }
         tlvf::mac_to_array(parent_bss->bssid, node->parent_bssid);
+
+        // Capabilities of the band the client is connected on.
+        const beerocks::message::sRadioCapabilities *caps;
+        switch (parent_bss->radio.get_band()) {
+        case beerocks::FREQ_5G:
+            caps = &station->m_sta_5ghz_capabilities;
+            break;
+        case beerocks::FREQ_6G:
+            caps = &station->m_sta_6ghz_capabilities;
+            break;
+        default:
+            caps = &station->m_sta_24ghz_capabilities;
+            break;
+        }
+        if (caps->valid) {
+            node->client_caps = BML_CLIENT_CAPS_KNOWN;
+            if (caps->rrm_supported == beerocks::message::STA_CAPS_RRM_UNKNOWN) {
+                node->client_caps |= BML_CLIENT_CAPS_11K_UNKNOWN;
+            } else if (caps->rrm_supported &&
+                       (caps->beacon_report_active || caps->beacon_report_passive)) {
+                node->client_caps |= BML_CLIENT_CAPS_11K;
+            }
+            if (caps->btm_supported) {
+                node->client_caps |= BML_CLIENT_CAPS_11V;
+            }
+        }
     }
 
     node->rx_rssi = database.get_sta_load_rx_rssi(tlvf::mac_to_string(station->mac));

@@ -31,6 +31,7 @@ public:
         uint8_t channel_ext_above_secondary;
         int8_t rx_rssi;
         bool isWiFiBH;
+        uint8_t client_caps = 0;
         std::string mac;
         bool status;
         std::string ip_v4;

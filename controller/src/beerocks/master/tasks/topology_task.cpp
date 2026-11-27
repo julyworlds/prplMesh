@@ -10,6 +10,7 @@
 #include "topology_task.h"
 #include "../db/db_algo.h"
 #include "../son_actions.h"
+#include <tlvf/wfa_map/tlvClientInfo.h>
 #include "bml_task.h"
 #include "btm_request_task.h"
 #include "client_steering_task.h"
@@ -877,6 +878,17 @@ bool topology_task::handle_associated_clients_tlv(ieee1905_1::CmduMessageRx &cmd
         database.set_sta_backhaul_iface_type(mac, beerocks::IFACE_TYPE_WIFI_UNSPECIFIED);
         son_actions::handle_completed_connection(database, cmdu_tx, tasks,
                                                  tlvf::mac_to_string(mac));
+
+        // No (re)association frame was seen for it: ask the agent for its
+        // capabilities (11k/11v support is needed to decide how to roam it).
+        if (cmdu_tx.create(0, ieee1905_1::eMessageType::CLIENT_CAPABILITY_QUERY_MESSAGE)) {
+            auto client_info = cmdu_tx.addClass<wfa_map::tlvClientInfo>();
+            if (client_info) {
+                client_info->client_mac() = mac;
+                client_info->bssid()      = bssid;
+                son_actions::send_cmdu_to_agent(agent.al_mac, cmdu_tx, database);
+            }
+        }
     }
 
     // Remove previously connected stations that are not connected anymore

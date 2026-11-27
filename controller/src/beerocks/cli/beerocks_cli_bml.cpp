@@ -36,6 +36,7 @@ static void fill_conn_map_node(
     n->channel_ext_above_secondary = node->channel_ext_above_secondary;
     n->rx_rssi                     = node->rx_rssi;
     n->isWiFiBH                    = node->isWiFiBH;
+    n->client_caps                 = node->client_caps;
     n->mac                         = tlvf::mac_to_string(node->mac);
     n->status                      = node->status;
     n->ip_v4                       = network_utils::ipv4_to_string(node->ip_v4);
@@ -153,6 +154,13 @@ static void bml_utils_dump_conn_map(
             // when the client's channel isn't, e.g. on third-party agents.
             if (node->channel || node->rx_rssi != beerocks::RSSI_INVALID) {
                 ss << ", rx_rssi: " << std::to_string(node->rx_rssi);
+            }
+            if (node->client_caps & BML_CLIENT_CAPS_KNOWN) {
+                ss << ", 11k: "
+                   << ((node->client_caps & BML_CLIENT_CAPS_11K_UNKNOWN)
+                           ? "?"
+                           : ((node->client_caps & BML_CLIENT_CAPS_11K) ? "1" : "0"))
+                   << ", 11v: " << ((node->client_caps & BML_CLIENT_CAPS_11V) ? 1 : 0);
             }
             ss << std::endl;
 
