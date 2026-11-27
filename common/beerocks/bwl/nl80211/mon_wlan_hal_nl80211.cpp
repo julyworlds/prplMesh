@@ -426,8 +426,34 @@ bool mon_wlan_hal_nl80211::sta_beacon_11k_request(const std::string &vap_iface_n
     // Send the command
     parsed_obj_map_t reply;
     if (!wpa_ctrl_send_msg(cmd, reply, vap_iface_name)) {
-        LOG(ERROR) << __func__ << " failed";
-        return false;
+        // hostapd refuses modes the station doesn't advertise ("does not
+        // support active beacon report"). Many stations only do passive or
+        // table measurements: retry with those before giving up.
+        auto payload = cmd.find(' ', cmd.find("req_mode="));
+        bool retried = false;
+        if (measurement_mode == 1 && payload != std::string::npos &&
+            cmd.length() >= payload + 1 + 14) {
+            payload += 1; // op_class(2) channel(2) rand_ival(4) duration(4) mode(2)
+            for (auto mode : {"00", "02"}) {
+                std::string retry_cmd = cmd;
+                retry_cmd.replace(payload + 12, 2, mode);
+                if (std::string(mode) == "00" && req.duration < 120) {
+                    // passive: listen for at least about one beacon interval
+                    retry_cmd.replace(payload + 8, 4,
+                                      beerocks::string_utils::int_to_hex_string(htobe16(120), 4));
+                }
+                LOG(DEBUG) << __func__ << " - retrying with mode " << mode << ": " << retry_cmd;
+                reply.clear();
+                if (wpa_ctrl_send_msg(retry_cmd, reply, vap_iface_name)) {
+                    retried = true;
+                    break;
+                }
+            }
+        }
+        if (!retried) {
+            LOG(ERROR) << __func__ << " failed";
+            return false;
+        }
     }
 
     dialog_token = 0; //tmp_int;
@@ -701,7 +727,9 @@ bool mon_wlan_hal_nl80211::process_nl80211_event(parsed_obj_map_t &parsed_obj)
         // Parse the report
         auto report = parsed_obj["_arg2"];
         if (report.length() < 52) {
-            LOG(WARNING) << "Invalid 11k report length!";
+            LOG(WARNING) << "Invalid 11k report length " << report.length() << " from "
+                         << parsed_obj["_mac"] << " (rep_mode " << parsed_obj["_arg1"]
+                         << ", report '" << report << "')";
             break;
         }
 
