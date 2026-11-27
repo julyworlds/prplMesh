@@ -285,7 +285,9 @@ ELPP_INTERNAL_DEBUGGING_OUT_INFO << ELPP_INTERNAL_DEBUGGING_MSG(internalInfoStre
 #if ELPP_COMPILER_MSVC  // Visual C++
 #  define ELPP_FUNC __FUNCSIG__
 #elif ELPP_COMPILER_GCC  // GCC
-#  define ELPP_FUNC __PRETTY_FUNCTION__
+// prplMesh: the log format never uses %func, but __PRETTY_FUNCTION__ would
+// still store one full C++ signature string per log call site.
+#  define ELPP_FUNC ""
 #elif ELPP_COMPILER_INTEL  // Intel C++
 #  define ELPP_FUNC __PRETTY_FUNCTION__
 #elif ELPP_COMPILER_CLANG  // Clang++
@@ -3233,21 +3235,34 @@ class NullWriter : base::NoCopy {
 /// @brief Main entry point of each logging
 class Writer : base::NoCopy {
  public:
+  // prplMesh: constructors, destructor and the operator<< overloads for the
+  // common types are out of line, so every LOG() call site emits a few calls
+  // instead of an inlined copy of the whole formatting path.
   Writer(Level level, const char* file, base::type::LineNumber line,
          const char* func, base::DispatchAction dispatchAction = base::DispatchAction::NormalLog,
-         base::type::VerboseLevel verboseLevel = 0) :
-    m_msg(nullptr), m_level(level), m_file(file), m_line(line), m_func(func), m_verboseLevel(verboseLevel),
-    m_logger(nullptr), m_proceed(false), m_dispatchAction(dispatchAction) {
-  }
+         base::type::VerboseLevel verboseLevel = 0);
 
-  Writer(LogMessage* msg, base::DispatchAction dispatchAction = base::DispatchAction::NormalLog) :
-    m_msg(msg), m_level(msg != nullptr ? msg->level() : Level::Unknown),
-    m_line(0), m_logger(nullptr), m_proceed(false), m_dispatchAction(dispatchAction) {
-  }
+  Writer(LogMessage* msg, base::DispatchAction dispatchAction = base::DispatchAction::NormalLog);
 
-  virtual ~Writer(void) {
-    processDispatch();
-  }
+  virtual ~Writer(void);
+
+  Writer& operator<<(const char* log);
+  Writer& operator<<(const std::string& log);
+  Writer& operator<<(char log);
+  Writer& operator<<(signed char log);
+  Writer& operator<<(unsigned char log);
+  Writer& operator<<(bool log);
+  Writer& operator<<(short log);
+  Writer& operator<<(unsigned short log);
+  Writer& operator<<(int log);
+  Writer& operator<<(unsigned int log);
+  Writer& operator<<(long log);
+  Writer& operator<<(unsigned long log);
+  Writer& operator<<(long long log);
+  Writer& operator<<(unsigned long long log);
+  Writer& operator<<(double log);
+  Writer& operator<<(const void* log);
+  Writer& operator<<(std::ios_base& (*log)(std::ios_base&));
 
   template <typename T>
   typename std::enable_if<not std::is_enum<T>::value, Writer&>::type
@@ -3266,14 +3281,7 @@ class Writer : base::NoCopy {
     return *this << static_cast<typename std::underlying_type<T>::type>(e);
   }
 
-  inline Writer& operator<<(std::ostream& (*log)(std::ostream&)) {
-#if ELPP_LOGGING_ENABLED
-    if (m_proceed) {
-      m_messageBuilder << log;
-    }
-#endif  // ELPP_LOGGING_ENABLED
-    return *this;
-  }
+  Writer& operator<<(std::ostream& (*log)(std::ostream&));
 
   inline operator bool() {
     return true;

@@ -2585,6 +2585,56 @@ Writer& Writer::construct(Logger* logger, bool needLock) {
   return *this;
 }
 
+Writer::Writer(Level level, const char* file, base::type::LineNumber line,
+               const char* func, base::DispatchAction dispatchAction,
+               base::type::VerboseLevel verboseLevel) :
+  m_msg(nullptr), m_level(level), m_file(file), m_line(line), m_func(func), m_verboseLevel(verboseLevel),
+  m_logger(nullptr), m_proceed(false), m_dispatchAction(dispatchAction) {
+}
+
+Writer::Writer(LogMessage* msg, base::DispatchAction dispatchAction) :
+  m_msg(msg), m_level(msg != nullptr ? msg->level() : Level::Unknown),
+  m_line(0), m_logger(nullptr), m_proceed(false), m_dispatchAction(dispatchAction) {
+}
+
+Writer::~Writer(void) {
+  processDispatch();
+}
+
+#if ELPP_LOGGING_ENABLED
+#  define ELPP_WRITER_OUT_OF_LINE(TYPE) \
+Writer& Writer::operator<<(TYPE log) { \
+  if (m_proceed) { \
+    m_messageBuilder << log; \
+  } \
+  return *this; \
+}
+#else
+#  define ELPP_WRITER_OUT_OF_LINE(TYPE) \
+Writer& Writer::operator<<(TYPE) { return *this; }
+#endif  // ELPP_LOGGING_ENABLED
+ELPP_WRITER_OUT_OF_LINE(const char*)
+ELPP_WRITER_OUT_OF_LINE(const std::string&)
+ELPP_WRITER_OUT_OF_LINE(char)
+ELPP_WRITER_OUT_OF_LINE(signed char)
+ELPP_WRITER_OUT_OF_LINE(unsigned char)
+ELPP_WRITER_OUT_OF_LINE(bool)
+ELPP_WRITER_OUT_OF_LINE(short)
+ELPP_WRITER_OUT_OF_LINE(unsigned short)
+ELPP_WRITER_OUT_OF_LINE(int)
+ELPP_WRITER_OUT_OF_LINE(unsigned int)
+ELPP_WRITER_OUT_OF_LINE(long)
+ELPP_WRITER_OUT_OF_LINE(unsigned long)
+ELPP_WRITER_OUT_OF_LINE(long long)
+ELPP_WRITER_OUT_OF_LINE(unsigned long long)
+ELPP_WRITER_OUT_OF_LINE(double)
+ELPP_WRITER_OUT_OF_LINE(const void*)
+typedef std::ostream& (*ElppOStreamManip)(std::ostream&);
+typedef std::ios_base& (*ElppIosManip)(std::ios_base&);
+ELPP_WRITER_OUT_OF_LINE(ElppOStreamManip)
+ELPP_WRITER_OUT_OF_LINE(ElppIosManip)
+#undef ELPP_WRITER_OUT_OF_LINE
+
 Writer& Writer::construct(int count, const char* loggerIds, ...) {
   if (ELPP->hasFlag(LoggingFlag::MultiLoggerSupport)) {
     va_list loggersList;
