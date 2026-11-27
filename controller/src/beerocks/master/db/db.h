@@ -125,6 +125,13 @@ class db {
 
 public:
     /**
+     * Stations with an EasyMesh Beacon Metrics Query in flight (sent to an
+     * agent that doesn't understand the prplMesh 11k request), mapped to the
+     * id of the task waiting for the result.
+     */
+    std::unordered_map<sMacAddr, int> std_beacon_query_task;
+
+    /**
      * @brief An unordered map of parameters and their values.
      */
     using ValuesMap = std::unordered_map<std::string, std::string>;

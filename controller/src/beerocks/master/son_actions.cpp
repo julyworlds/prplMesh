@@ -27,6 +27,7 @@
 #include <tlvf/ieee_1905_1/tlvSupportedRole.h>
 #include <tlvf/wfa_map/tlvAgentApMldConfiguration.h>
 #include <tlvf/wfa_map/tlvBackhaulStaMldConfiguration.h>
+#include <tlvf/wfa_map/tlvBeaconMetricsQuery.h>
 #include <tlvf/wfa_map/tlvClientAssociationControlRequest.h>
 #include <tlvf/wfa_map/tlvProfile2MultiApProfile.h>
 
@@ -857,4 +858,29 @@ bool son_actions::handle_backhaul_sta_mld_configuration_tlv(db &database, const 
     agent->bsta_mld.ap_mld_mac        = backhaul_sta_mld_configuration_tlv->ap_mld_mac_addr();
 
     return true;
+}
+
+bool son_actions::send_beacon_metrics_query(db &database, ieee1905_1::CmduMessageTx &cmdu_tx,
+                                            const sMacAddr &agent_mac,
+                                            const beerocks_message::sBeaconRequest11k &request)
+{
+    if (!cmdu_tx.create(0, ieee1905_1::eMessageType::BEACON_METRICS_QUERY_MESSAGE)) {
+        LOG(ERROR) << "Failed building BEACON_METRICS_QUERY_MESSAGE";
+        return false;
+    }
+    auto query = cmdu_tx.addClass<wfa_map::tlvBeaconMetricsQuery>();
+    if (!query) {
+        LOG(ERROR) << "addClass tlvBeaconMetricsQuery failed";
+        return false;
+    }
+    query->associated_sta_mac()     = request.sta_mac;
+    query->operating_class()        = uint8_t(request.op_class);
+    query->channel_number()         = request.channel;
+    query->bssid()                  = request.bssid;
+    query->reporting_detail_value() = 0; // no frame body
+    // No SSID (wildcard), no AP channel reports: a specific channel is used.
+
+    LOG(DEBUG) << "Beacon Metrics Query to " << agent_mac << " for " << request.sta_mac
+               << " on " << request.bssid << " channel " << int(request.channel);
+    return send_cmdu_to_agent(agent_mac, cmdu_tx, database);
 }

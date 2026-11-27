@@ -47,6 +47,7 @@
 #include <beerocks/tlvf/beerocks_message_control.h>
 
 #include <tlvf/AssociationRequestFrame/AssocReqFrame.h>
+#include <tlvf/wfa_map/tlvBeaconMetricsResponse.h>
 #include <tlvf/ieee_1905_1/eMessageType.h>
 #include <tlvf/ieee_1905_1/tlvAlMacAddress.h>
 #include <tlvf/ieee_1905_1/tlvAutoconfigFreqBand.h>
@@ -3096,10 +3097,76 @@ bool Controller::handle_cmdu_1905_failed_connection_message(const sMacAddr &src_
 bool Controller::handle_cmdu_1905_beacon_response(const sMacAddr &src_mac,
                                                   ieee1905_1::CmduMessageRx &cmdu_rx)
 {
-    // here we need to extract and keep the data received from the STA
-    // but currently we'll just print that we are here
     auto mid = cmdu_rx.getMessageId();
     LOG(DEBUG) << "got beacon response from STA. mid: 0x" << std::hex << mid;
+
+    auto response_tlv = cmdu_rx.getClass<wfa_map::tlvBeaconMetricsResponse>();
+    if (!response_tlv) {
+        LOG(ERROR) << "Beacon Metrics Response without tlvBeaconMetricsResponse";
+        return false;
+    }
+
+    // Only responses to the queries sent for a task (see optimal_path_task,
+    // agents that don't understand the prplMesh 11k request) are handled.
+    const auto sta_mac = response_tlv->associated_sta_mac();
+    auto pending       = database.std_beacon_query_task.find(sta_mac);
+    if (pending == database.std_beacon_query_task.end()) {
+        return true;
+    }
+    const int task_id    = pending->second;
+    const auto radio_mac = database.get_sta_parent_radio(tlvf::mac_to_string(sta_mac));
+
+    // Hand each report to the task as the prplMesh 11k response it expects.
+    for (uint8_t i = 0; i < response_tlv->measurement_report_list_length(); i++) {
+        auto report_tuple = response_tlv->measurement_report_list(i);
+        if (!std::get<0>(report_tuple)) {
+            break;
+        }
+        auto &report = std::get<1>(report_tuple);
+
+        beerocks_message::sBeaconResponse11k params{};
+        params.channel           = report.channel();
+        params.op_class          = report.op_class();
+        params.measurement_token = report.measurement_token();
+        params.rep_mode          = report.measurement_req_mode();
+        params.phy_type          = report.phy_type();
+        params.rcpi              = report.rcpi();
+        params.rsni              = report.rsni();
+        params.ant_id            = report.antenna_id();
+        params.duration          = report.duration();
+        params.parent_tsf        = report.parent_tsf();
+        params.sta_mac           = sta_mac;
+        params.bssid             = report.bssid();
+
+        LOG(DEBUG) << "Beacon Metrics Response from " << src_mac << ": sta " << sta_mac
+                   << " sees " << params.bssid << " rcpi " << int(params.rcpi) << " (task "
+                   << task_id << ")";
+
+        std::vector<uint8_t> buffer(beerocks::message::MESSAGE_BUFFER_LENGTH);
+        ieee1905_1::CmduMessageTx tx(buffer.data(), buffer.size());
+        auto vs = beerocks::message_com::create_vs_message<
+            beerocks_message::cACTION_CONTROL_CLIENT_BEACON_11K_RESPONSE>(tx, task_id);
+        if (!vs) {
+            LOG(ERROR) << "Failed building the 11k response for task " << task_id;
+            break;
+        }
+        vs->params() = params;
+        if (!tx.finalize()) {
+            LOG(ERROR) << "Failed finalizing the 11k response for task " << task_id;
+            break;
+        }
+        ieee1905_1::CmduMessageRx rx(buffer.data(), buffer.size());
+        if (!rx.parse()) {
+            LOG(ERROR) << "Failed parsing the 11k response for task " << task_id;
+            break;
+        }
+        auto header = beerocks::message_com::parse_intel_vs_message(rx);
+        if (!header) {
+            LOG(ERROR) << "Failed reading the 11k response header for task " << task_id;
+            break;
+        }
+        m_task_pool.response_received(radio_mac, header);
+    }
     return true;
 }
 
