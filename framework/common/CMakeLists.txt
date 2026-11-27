@@ -9,11 +9,9 @@ file(COPY "${CMAKE_CURRENT_BINARY_DIR}/framework_logging.conf" DESTINATION "${CM
 # mapfcommon sources
 set(sources logger.cpp encryption.cpp utils.cpp hmac_wrapper.cpp)
 
-# We use OpenSSL >=3.0.0 for data encryption
-find_package(OpenSSL 3.0 QUIET)
-if(NOT OpenSSL_FOUND)
-	find_package(OpenSSL 1.1 REQUIRED)
-endif()
+# mbed TLS (libmbedcrypto) is used for data encryption
+find_path(MBEDTLS_INCLUDE_DIR mbedtls/aes.h REQUIRED)
+find_library(MBEDCRYPTO_LIBRARY mbedcrypto REQUIRED)
 
 # Create a single common library
 add_library(mapfcommon ${sources})
@@ -22,13 +20,13 @@ target_link_libraries(mapfcommon
 	PRIVATE 
 		elpp
 		json-c 
-	PUBLIC
-		${OPENSSL_LIBRARIES}
+		${MBEDCRYPTO_LIBRARY}
 )
 target_include_directories(mapfcommon
 	PUBLIC 
 		${PLATFORM_INCLUDE_DIR}
-		${OPENSSL_INCLUDE_DIR}
+	PRIVATE
+		${MBEDTLS_INCLUDE_DIR}
 )
 
 configure_file(
