@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: BSD-2-Clause-Patent
+#
+# SPDX-FileCopyrightText: 2026 the prplMesh contributors (see AUTHORS.md)
+#
+# This code is subject to the terms of the BSD+Patent license.
+# See LICENSE file for more details.
+
+# Roaming decision tests. They only need the roaming policy module, so they
+# also build on their own (fetching googletest):
+#   cmake -S controller/src/beerocks/master/unit_tests -B /tmp/rp && \
+#   cmake --build /tmp/rp && /tmp/rp/roaming_policy_test
+
+cmake_minimum_required(VERSION 3.14)
+
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    project(roaming_policy_test CXX)
+    set(CMAKE_CXX_STANDARD 14)
+    include(FetchContent)
+    FetchContent_Declare(googletest
+        URL https://github.com/google/googletest/archive/refs/tags/v1.14.0.tar.gz)
+    set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+    FetchContent_MakeAvailable(googletest)
+    enable_testing()
+elseif(NOT BUILD_TESTS)
+    return()
+else()
+    project(roaming_policy_test VERSION ${prplmesh_VERSION})
+endif()
+
+add_executable(roaming_policy_test
+    ${CMAKE_CURRENT_LIST_DIR}/roaming_policy_test.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/../roaming_policy.cpp
+)
+target_include_directories(roaming_policy_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/..)
+target_link_libraries(roaming_policy_test gtest_main)
+add_test(NAME roaming_policy_test COMMAND $<TARGET_FILE:roaming_policy_test>)

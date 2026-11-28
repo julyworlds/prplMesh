@@ -7,6 +7,7 @@
  */
 
 #include "controller.h"
+#include "roaming_policy.h"
 #include "periodic/persistent_data_commit_operation.h"
 #include "periodic/persistent_database_aging.h"
 #include "son_actions.h"
@@ -2488,55 +2489,55 @@ bool Controller::handle_tlv_associated_sta_link_metrics(const sMacAddr &src_mac,
         }
 
         // Below the roaming threshold of its radio (see the Metric Reporting
-        // Policy): the station may be better served by another agent.
+        // Policy): the station may be better served by another agent. What to
+        // do with each kind of device is decided (and unit tested) in
+        // roaming_policy.
         auto radio = database.get_radio_by_bssid(bssid_info.bssid);
-        if (station && !station->is_bSta() && radio && rcpi > 0 && rcpi <= beerocks::RCPI_MAX) {
-            auto threshold = radio->metric_reporting_policies.sta_reporting_rcpi_threshold;
-            if (threshold && rcpi < threshold) {
-                // Evaluate it (optimal path: 11k or cross measurements, then
-                // an 11v request if another AP is better), at most once a
-                // minute per client. Clients known not to support 11v can't
-                // be moved without disconnecting them, so they are left alone.
-                static constexpr auto ROAMING_CANDIDATE_COOLDOWN = std::chrono::seconds(60);
-                auto now          = std::chrono::steady_clock::now();
-                auto sta_mac_str  = tlvf::mac_to_string(sta_link_metric->sta_mac());
-                auto caps         = database.get_sta_current_capabilities(sta_mac_str);
-                bool btm_known_no = caps && caps->valid && !caps->btm_supported;
-                bool k11_known_no = (caps && caps->valid && caps->rrm_supported == 0) ||
-                                    station->beacon_report_unresponsive;
-                auto host_agent   = database.get_agent_by_radio_uid(radio->radio_uid);
-                auto &next_check  = m_roaming_next_check[sta_link_metric->sta_mac()];
-                // Agents that aren't prplMesh can't get 11k measurements for
-                // the controller; their clients are measured directly by the
-                // prplMesh agents on the same channel instead.
-                bool other_agent = host_agent && !host_agent->is_prplmesh;
-                if (other_agent && radio->steering_policies.steering_policy !=
-                                       wfa_map::tlvSteeringPolicy::eSteeringPolicy::
-                                           AGENT_INITIATED_STEERING_DISALLOWED) {
-                    // The agent steers its clients itself (agent_steering).
-                    LOG(DEBUG) << "Roaming candidate " << sta_mac_str
-                               << " is steered by its agent " << host_agent->al_mac;
-                } else if (btm_known_no || !database.get_node_11v_capability(*station)) {
-                    LOG(DEBUG) << "Roaming candidate " << sta_mac_str
-                               << " does not support 11v, leaving it alone";
-                } else if (k11_known_no && !other_agent) {
-                    // Nothing to decide with: no 11k, and nl80211 agents can't
-                    // measure stations of other access points.
-                    LOG(DEBUG) << "Roaming candidate " << sta_mac_str
-                               << " does not support 11k, leaving it alone";
-                } else if (now >= next_check &&
-                           !m_task_pool.is_task_running(station->roaming_task_id)) {
-                    next_check = now + ROAMING_CANDIDATE_COOLDOWN;
-                    LOG(INFO) << "Roaming candidate " << sta_mac_str << " on " << bssid_info.bssid
-                              << ": RSSI "
-                              << int(son::wireless_utils::convert_rssi_from_rcpi(rcpi))
-                              << " dBm below threshold "
-                              << int(son::wireless_utils::convert_rssi_from_rcpi(threshold))
-                              << " dBm, evaluating";
-                    auto new_task = std::make_shared<optimal_path_task>(
-                        database, cmdu_tx, m_task_pool, sta_mac_str, 0, "roaming candidate");
-                    m_task_pool.add_task(new_task);
-                }
+        if (station && radio && rcpi > 0 && rcpi <= beerocks::RCPI_MAX) {
+            static constexpr auto ROAMING_CANDIDATE_COOLDOWN = std::chrono::seconds(60);
+            auto now         = std::chrono::steady_clock::now();
+            auto sta_mac_str = tlvf::mac_to_string(sta_link_metric->sta_mac());
+            auto caps        = database.get_sta_current_capabilities(sta_mac_str);
+            auto host_agent  = database.get_agent_by_radio_uid(radio->radio_uid);
+            auto &next_check = m_roaming_next_check[sta_link_metric->sta_mac()];
+            auto threshold   = radio->metric_reporting_policies.sta_reporting_rcpi_threshold;
+
+            son::roaming::sStation facts;
+            facts.backhaul_sta        = station->is_bSta();
+            facts.host_is_prplmesh    = !host_agent || host_agent->is_prplmesh;
+            facts.host_agent_steering = radio->steering_policies.steering_policy;
+            facts.rssi_dbm            = son::wireless_utils::convert_rssi_from_rcpi(rcpi);
+            facts.threshold_dbm =
+                threshold ? son::wireless_utils::convert_rssi_from_rcpi(threshold) : 0;
+            if ((caps && caps->valid && !caps->btm_supported) ||
+                !database.get_node_11v_capability(*station)) {
+                facts.btm = son::roaming::eSupport::NO;
+            } else if (caps && caps->valid) {
+                facts.btm = son::roaming::eSupport::YES;
+            }
+            if (caps && caps->valid) {
+                facts.beacon_report = caps->rrm_supported ? son::roaming::eSupport::YES
+                                                          : son::roaming::eSupport::NO;
+            }
+            facts.beacon_report_unresponsive = station->beacon_report_unresponsive;
+            // The nl80211 agents can't measure stations of other access points.
+            facts.cross_measurement = false;
+            facts.cooldown =
+                now < next_check || m_task_pool.is_task_running(station->roaming_task_id);
+
+            auto decision = son::roaming::decide(facts);
+            if (decision == son::roaming::eDecision::EVALUATE) {
+                next_check = now + ROAMING_CANDIDATE_COOLDOWN;
+                LOG(INFO) << "Roaming candidate " << sta_mac_str << " on " << bssid_info.bssid
+                          << ": RSSI " << facts.rssi_dbm << " dBm below threshold "
+                          << facts.threshold_dbm << " dBm, evaluating";
+                auto new_task = std::make_shared<optimal_path_task>(
+                    database, cmdu_tx, m_task_pool, sta_mac_str, 0, "roaming candidate");
+                m_task_pool.add_task(new_task);
+            } else if (decision != son::roaming::eDecision::ABOVE_THRESHOLD &&
+                       decision != son::roaming::eDecision::COOLDOWN) {
+                LOG(DEBUG) << "Roaming candidate " << sta_mac_str << " ("
+                           << facts.rssi_dbm << " dBm): " << son::roaming::to_string(decision);
             }
         }
         if (!database.dm_set_sta_link_metrics(sta_link_metric->sta_mac(),

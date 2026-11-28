@@ -7,6 +7,7 @@
  */
 
 #include "client_steering_task.h"
+#include "../roaming_policy.h"
 #include "../db/db_algo.h"
 #include "../son_actions.h"
 #include "bml_task.h"
@@ -371,7 +372,7 @@ bool client_steering_task::steer_sta()
     // Other agents honour the timer and disassociate the client when it
     // expires; never ask them to disconnect it, only to urge it to move.
     steering_request_tlv->btm_disassociation_timer_ms() =
-        source_agent->is_prplmesh ? m_disassoc_timer_ms : 0;
+        son::roaming::steering_disassoc_timer_ms(source_agent->is_prplmesh, m_disassoc_timer_ms);
     steering_request_tlv->bssid()                       = tlvf::mac_from_string(m_original_bssid);
 
     steering_request_tlv->alloc_sta_list();

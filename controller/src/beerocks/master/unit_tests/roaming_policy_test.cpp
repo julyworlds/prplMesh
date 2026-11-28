@@ -1,0 +1,290 @@
+/* SPDX-License-Identifier: BSD-2-Clause-Patent
+ *
+ * SPDX-FileCopyrightText: 2026 the prplMesh contributors (see AUTHORS.md)
+ *
+ * This code is subject to the terms of the BSD+Patent license.
+ * See LICENSE file for more details.
+ */
+
+/*
+ * What the controller does with each kind of device when its uplink signal
+ * is reported. The mesh in mind: a prplMesh router (controller + agent) and
+ * an extender that is not prplMesh (e.g. TP-Link RE500X), connected to the
+ * router through its backhaul station (bSTA). Roaming threshold of a radio:
+ * signal at which its agent hears the other agent + 4 dB (-51 -> -47 dBm).
+ */
+
+#include "roaming_policy.h"
+
+#include <gtest/gtest.h>
+
+using namespace son::roaming;
+
+namespace {
+
+constexpr int THRESHOLD = -47;
+
+/** A phone on the router, below the threshold, supporting 11k and 11v. */
+sStation router_client()
+{
+    sStation s;
+    s.host_is_prplmesh = true;
+    s.rssi_dbm         = -65;
+    s.threshold_dbm    = THRESHOLD;
+    s.btm              = eSupport::YES;
+    s.beacon_report    = eSupport::YES;
+    return s;
+}
+
+/** The same phone on the extender, with the default policy (0). */
+sStation extender_client()
+{
+    sStation s            = router_client();
+    s.host_is_prplmesh    = false;
+    s.host_agent_steering = AGENT_STEERING_DISALLOWED;
+    return s;
+}
+
+/** The extender's backhaul station, associated to the router. */
+sStation extender_bsta()
+{
+    sStation s     = router_client();
+    s.backhaul_sta = true;
+    s.rssi_dbm     = -51; // below the router's threshold (-47)
+    return s;
+}
+
+} // namespace
+
+// --- Backhaul stations ---------------------------------------------------
+
+TEST(roaming_backhaul, extender_bsta_is_never_steered)
+{
+    EXPECT_EQ(decide(extender_bsta()), eDecision::IGNORE_BACKHAUL);
+}
+
+TEST(roaming_backhaul, even_with_a_very_weak_link)
+{
+    auto s     = extender_bsta();
+    s.rssi_dbm = -85;
+    EXPECT_EQ(decide(s), eDecision::IGNORE_BACKHAUL);
+}
+
+TEST(roaming_backhaul, even_on_a_non_prplmesh_parent)
+{
+    auto s             = extender_bsta();
+    s.host_is_prplmesh = false;
+    EXPECT_EQ(decide(s), eDecision::IGNORE_BACKHAUL);
+}
+
+// --- Threshold -----------------------------------------------------------
+
+TEST(roaming_threshold, client_at_or_above_threshold_is_not_investigated)
+{
+    auto s     = router_client();
+    s.rssi_dbm = THRESHOLD;
+    EXPECT_EQ(decide(s), eDecision::ABOVE_THRESHOLD);
+    s.rssi_dbm = -40;
+    EXPECT_EQ(decide(s), eDecision::ABOVE_THRESHOLD);
+}
+
+TEST(roaming_threshold, no_threshold_means_no_roaming)
+{
+    auto s          = router_client();
+    s.threshold_dbm = 0;
+    s.rssi_dbm      = -80;
+    EXPECT_EQ(decide(s), eDecision::ABOVE_THRESHOLD);
+}
+
+// --- Clients of the router (prplMesh agent) ------------------------------
+
+TEST(roaming_router_client, below_threshold_with_11k_and_11v_is_evaluated)
+{
+    EXPECT_EQ(decide(router_client()), eDecision::EVALUATE);
+}
+
+TEST(roaming_router_client, unknown_capabilities_are_tried)
+{
+    auto s          = router_client();
+    s.btm           = eSupport::UNKNOWN;
+    s.beacon_report = eSupport::UNKNOWN;
+    EXPECT_EQ(decide(s), eDecision::EVALUATE);
+}
+
+TEST(roaming_router_client, without_11v_it_is_left_alone)
+{
+    auto s = router_client();
+    s.btm  = eSupport::NO;
+    EXPECT_EQ(decide(s), eDecision::NO_11V);
+}
+
+TEST(roaming_router_client, without_11k_and_no_cross_measurement_it_is_left_alone)
+{
+    auto s          = router_client();
+    s.beacon_report = eSupport::NO;
+    EXPECT_EQ(decide(s), eDecision::NO_MEASUREMENT);
+}
+
+TEST(roaming_router_client, unresponsive_to_11k_it_is_left_alone)
+{
+    auto s                       = router_client();
+    s.beacon_report_unresponsive = true;
+    EXPECT_EQ(decide(s), eDecision::NO_MEASUREMENT);
+}
+
+TEST(roaming_router_client, without_11k_but_measurable_by_other_agents_is_evaluated)
+{
+    auto s              = router_client();
+    s.beacon_report     = eSupport::NO;
+    s.cross_measurement = true;
+    EXPECT_EQ(decide(s), eDecision::EVALUATE);
+}
+
+TEST(roaming_router_client, not_evaluated_twice_in_a_row)
+{
+    auto s     = router_client();
+    s.cooldown = true;
+    EXPECT_EQ(decide(s), eDecision::COOLDOWN);
+}
+
+// --- Clients of the extender (not prplMesh) ------------------------------
+
+TEST(roaming_extender_client, extender_steering_its_clients_is_left_to_it)
+{
+    auto s                = extender_client();
+    s.host_agent_steering = AGENT_STEERING_ALLOWED;
+    EXPECT_EQ(decide(s), eDecision::AGENT_STEERS);
+    s.host_agent_steering = AGENT_STEERING_MANDATED;
+    EXPECT_EQ(decide(s), eDecision::AGENT_STEERS);
+}
+
+TEST(roaming_extender_client, extender_does_not_relay_11k)
+{
+    // Other agents ignore the Beacon Metrics Query, so 11k support of the
+    // client doesn't help: without a cross measurement there's nothing to
+    // compare, and the client stays where it is.
+    EXPECT_EQ(decide(extender_client()), eDecision::NO_MEASUREMENT);
+}
+
+TEST(roaming_extender_client, measurable_by_the_router_is_evaluated)
+{
+    auto s              = extender_client();
+    s.cross_measurement = true;
+    EXPECT_EQ(decide(s), eDecision::EVALUATE);
+}
+
+TEST(roaming_extender_client, without_11v_it_is_left_alone)
+{
+    auto s              = extender_client();
+    s.cross_measurement = true;
+    s.btm               = eSupport::NO;
+    EXPECT_EQ(decide(s), eDecision::NO_11V);
+}
+
+TEST(roaming_extender_client, above_threshold_it_is_left_alone)
+{
+    auto s              = extender_client();
+    s.cross_measurement = true;
+    s.rssi_dbm          = -43;
+    EXPECT_EQ(decide(s), eDecision::ABOVE_THRESHOLD);
+}
+
+// --- Steering Policy sent to each agent ----------------------------------
+
+TEST(agent_steering_policy, prplmesh_agent_gets_the_controller_policy)
+{
+    auto p = agent_steering(true, 0, 0, AGENT_STEERING_ALLOWED, -75, dbm_to_rcpi(-47));
+    EXPECT_EQ(p.policy, 0);
+    EXPECT_EQ(p.rcpi_threshold, 0);
+}
+
+TEST(agent_steering_policy, other_agent_is_disallowed_by_default)
+{
+    auto p = agent_steering(false, 0, 0, AGENT_STEERING_DISALLOWED, -75, dbm_to_rcpi(-47));
+    EXPECT_EQ(p.policy, AGENT_STEERING_DISALLOWED);
+}
+
+TEST(agent_steering_policy, other_agent_allowed_uses_a_poor_signal_threshold)
+{
+    auto p = agent_steering(false, 0, 0, AGENT_STEERING_ALLOWED, -75, dbm_to_rcpi(-47));
+    EXPECT_EQ(p.policy, AGENT_STEERING_ALLOWED);
+    EXPECT_EQ(rcpi_to_dbm(p.rcpi_threshold), -75);
+}
+
+TEST(agent_steering_policy, threshold_zero_means_the_mesh_threshold)
+{
+    auto p = agent_steering(false, 0, 0, AGENT_STEERING_ALLOWED, 0, dbm_to_rcpi(-47));
+    EXPECT_EQ(rcpi_to_dbm(p.rcpi_threshold), -47);
+}
+
+TEST(agent_steering_policy, invalid_mode_falls_back_to_disallowed)
+{
+    auto p = agent_steering(false, 0, 0, 7, -75, dbm_to_rcpi(-47));
+    EXPECT_EQ(p.policy, AGENT_STEERING_DISALLOWED);
+}
+
+// --- Steering requests ---------------------------------------------------
+
+TEST(steering_request, other_agents_never_get_a_disassociation_timer)
+{
+    EXPECT_EQ(steering_disassoc_timer_ms(false, 200), 0u);
+}
+
+TEST(steering_request, prplmesh_agents_get_the_configured_timer)
+{
+    // The prplMesh nl80211 agent sends it as an urgent request without a
+    // timer anyway (hostapd only disassociates when a timer is set).
+    EXPECT_EQ(steering_disassoc_timer_ms(true, 200), 200u);
+}
+
+// --- Roaming threshold ---------------------------------------------------
+
+TEST(mesh_threshold, wireless_link_plus_margin)
+{
+    sMeshLink l;
+    l.have_link        = true;
+    l.link_rssi_dbm    = -51;
+    l.connected_agents = 2;
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -47);
+}
+
+TEST(mesh_threshold, band_adjusted_on_24ghz)
+{
+    sMeshLink l;
+    l.have_link        = true;
+    l.link_rssi_dbm    = -51;
+    l.radio_is_24g     = true;
+    l.connected_agents = 2;
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -39);
+}
+
+TEST(mesh_threshold, floored_for_a_weak_link)
+{
+    sMeshLink l;
+    l.have_link        = true;
+    l.link_rssi_dbm    = -95;
+    l.connected_agents = 2;
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), MESH_ROAMING_THRESHOLD_MIN_DBM);
+}
+
+TEST(mesh_threshold, single_agent_has_no_threshold)
+{
+    sMeshLink l;
+    l.connected_agents = 1;
+    EXPECT_EQ(mesh_threshold_rcpi(l), 0);
+}
+
+TEST(mesh_threshold, wired_backhaul_uses_the_configured_value)
+{
+    sMeshLink l;
+    l.connected_agents = 2;
+    l.configured_rcpi  = dbm_to_rcpi(-70);
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -70);
+}
+
+TEST(mesh_threshold, wired_backhaul_fallback)
+{
+    sMeshLink l;
+    l.connected_agents = 2;
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -65);
+}

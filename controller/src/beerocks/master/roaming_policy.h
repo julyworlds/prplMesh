@@ -1,0 +1,148 @@
+/* SPDX-License-Identifier: BSD-2-Clause-Patent
+ *
+ * SPDX-FileCopyrightText: 2026 the prplMesh contributors (see AUTHORS.md)
+ *
+ * This code is subject to the terms of the BSD+Patent license.
+ * See LICENSE file for more details.
+ */
+
+#ifndef _ROAMING_POLICY_H_
+#define _ROAMING_POLICY_H_
+
+#include <cstdint>
+
+/**
+ * Client roaming decisions, kept free of the controller database so they can
+ * be unit tested: the controller gathers the facts and these functions say
+ * what to do with each kind of device (client of a prplMesh agent, client of
+ * another EasyMesh agent, backhaul station of an extender).
+ */
+namespace son {
+namespace roaming {
+
+/** Whether a station supports a feature: known from its capabilities or not. */
+enum class eSupport : uint8_t { UNKNOWN, YES, NO };
+
+/** Agent-initiated steering policies (Steering Policy TLV). */
+constexpr uint8_t AGENT_STEERING_DISALLOWED = 0;
+constexpr uint8_t AGENT_STEERING_MANDATED   = 1;
+constexpr uint8_t AGENT_STEERING_ALLOWED    = 2;
+
+/** Facts about a station whose uplink signal was reported. */
+struct sStation {
+    /** Backhaul station of an extender (its link to the mesh), not a client. */
+    bool backhaul_sta = false;
+    /** The agent the station is associated to is prplMesh. */
+    bool host_is_prplmesh = true;
+    /** Agent-initiated steering policy given to that agent. */
+    uint8_t host_agent_steering = AGENT_STEERING_DISALLOWED;
+    /** Uplink RSSI measured by its access point (dBm). */
+    int rssi_dbm = 0;
+    /** Roaming threshold of its radio (dBm), 0 if none. */
+    int threshold_dbm = 0;
+    /** 802.11v BSS transition management. */
+    eSupport btm = eSupport::UNKNOWN;
+    /** 802.11k beacon reports. */
+    eSupport beacon_report = eSupport::UNKNOWN;
+    /** It was asked for a beacon report and never answered. */
+    bool beacon_report_unresponsive = false;
+    /**
+     * Some prplMesh agent can measure it while it is associated elsewhere
+     * (unassociated STA measurement on its channel).
+     */
+    bool cross_measurement = false;
+    /** Evaluated recently, or an evaluation is still running. */
+    bool cooldown = false;
+};
+
+/** What to do when a station's uplink signal is reported. */
+enum class eDecision : uint8_t {
+    /** Backhaul link of an extender: never steered as a client. */
+    IGNORE_BACKHAUL,
+    /** Signal at or above the roaming threshold (or no threshold). */
+    ABOVE_THRESHOLD,
+    /** Its agent steers its clients itself (agent-initiated steering). */
+    AGENT_STEERS,
+    /** Can't be moved without disconnecting it (no 802.11v). */
+    NO_11V,
+    /** Nothing to compare the access points with. */
+    NO_MEASUREMENT,
+    /** Evaluated a moment ago. */
+    COOLDOWN,
+    /** Compare the access points (11k or cross measurements). */
+    EVALUATE,
+};
+
+const char *to_string(eDecision decision);
+
+/** Decide what to do with a station whose uplink signal was reported. */
+eDecision decide(const sStation &station);
+
+/** Agent-initiated steering policy and RCPI threshold for an agent's radio. */
+struct sAgentSteering {
+    uint8_t policy;
+    uint8_t rcpi_threshold;
+};
+
+/**
+ * Steering Policy for a radio.
+ *
+ * prplMesh agents get the controller's configured policy (the controller
+ * steers their clients). Other agents get the configured agent_steering mode
+ * and threshold: 0 by default, the controller decides for their clients.
+ *
+ * @param is_prplmesh The agent is prplMesh.
+ * @param controller_policy, controller_rcpi Configured steering_policy and
+ *        rcpi_steering_threshold.
+ * @param agent_mode agent_steering (0, 1 or 2).
+ * @param agent_threshold_dbm agent_steering_threshold_dbm, 0 for the mesh
+ *        roaming threshold.
+ * @param mesh_rcpi Roaming threshold of the radio (RCPI), 0 if unknown.
+ */
+sAgentSteering agent_steering(bool is_prplmesh, uint8_t controller_policy, uint8_t controller_rcpi,
+                              int agent_mode, int agent_threshold_dbm, uint8_t mesh_rcpi);
+
+/**
+ * BTM disassociation timer to put in a Client Steering Request.
+ *
+ * Other agents honour it and disconnect the client when it expires: they
+ * get 0 (urge it to move, never disconnect it).
+ */
+uint32_t steering_disassoc_timer_ms(bool source_is_prplmesh, uint32_t configured_ms);
+
+/** Inputs of the roaming threshold of a radio. */
+struct sMeshLink {
+    /** RSSI of the strongest wireless mesh link of the agent is known. */
+    bool have_link = false;
+    int link_rssi_dbm = 0;
+    bool link_is_24g  = false;
+    bool radio_is_24g = false;
+    /** Agents in the mesh. */
+    int connected_agents = 0;
+    /** sta_reporting_rcpi_threshold (RCPI), 0 if not configured. */
+    uint8_t configured_rcpi = 0;
+    /** roaming_band_pathloss_delta_db. */
+    int band_delta_db = 8;
+};
+
+constexpr int MESH_ROAMING_MARGIN_DB         = 4;
+constexpr int MESH_ROAMING_THRESHOLD_MIN_DBM = -80;
+constexpr int MESH_ROAMING_FALLBACK_LINK_DBM = -69;
+
+/**
+ * Roaming threshold of a radio (RCPI), 0 if none.
+ *
+ * The RSSI at which the agent hears its nearest mesh agent plus a margin: a
+ * client weaker than that is probably closer to another agent. 2.4 GHz is
+ * band adjusted, floored, and without a wireless link (wired backhaul) the
+ * configured value or a fallback is used.
+ */
+uint8_t mesh_threshold_rcpi(const sMeshLink &link);
+
+inline int rcpi_to_dbm(uint8_t rcpi) { return rcpi / 2 - 110; }
+inline uint8_t dbm_to_rcpi(int dbm) { return static_cast<uint8_t>((dbm + 110) * 2); }
+
+} // namespace roaming
+} // namespace son
+
+#endif // _ROAMING_POLICY_H_
