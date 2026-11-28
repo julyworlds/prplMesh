@@ -166,9 +166,17 @@ void optimal_path_task::work()
             bool known_no =
                 database.sta_beacon_report_support(*station) == son::roaming::eSupport::NO ||
                 station->beacon_report_unresponsive;
-            if (host_agent && !host_agent->is_prplmesh && !known_no) {
+            // ...and while that agent relays them (learned: some ACK the
+            // query and never pass it on).
+            bool relays = host_agent && database.agent_features(*host_agent)
+                                            .beacon_metrics.usable(std::chrono::steady_clock::now());
+            if (host_agent && !host_agent->is_prplmesh && !known_no && relays) {
                 TASK_LOG(DEBUG) << sta_mac << " is on a non-prplMesh agent, trying 11k";
                 sta_support_11k = true;
+            } else if (host_agent && !host_agent->is_prplmesh && !relays) {
+                TASK_LOG(INFO) << "agent " << host_agent->al_mac
+                               << " doesn't relay beacon reports, measuring " << sta_mac
+                               << " from the other agents";
             }
         }
 
@@ -557,11 +565,30 @@ void optimal_path_task::work()
         TASK_LOG(DEBUG) << "responsiveness_precentage_11k: " << int(responsiveness_precentage_11k)
                         << "%";
 
-        if (valid_beacon_measurement_report_count == 0) {
-            // Not a single report (station or agent doesn't do 11k): don't
-            // try 11k again for it, use cross measurements from now on.
-            TASK_LOG(INFO) << sta_mac << " sent no 11k beacon report, not asking again";
-            station->beacon_report_unresponsive = true;
+        {
+            // Who to blame for missing reports: on an agent that isn't
+            // prplMesh, the agent when the client supports beacon reports
+            // (it may not relay the query), else the client.
+            auto host_agent = database.get_agent_by_radio_uid(tlvf::mac_from_string(current_hostap));
+            bool via_other  = host_agent && !host_agent->is_prplmesh;
+            auto now        = std::chrono::steady_clock::now();
+            if (valid_beacon_measurement_report_count > 0 && via_other) {
+                database.agent_features(*host_agent).beacon_metrics.success(now);
+            } else if (valid_beacon_measurement_report_count == 0 && via_other &&
+                       database.sta_beacon_report_support(*station) ==
+                           son::roaming::eSupport::YES) {
+                auto &feature = database.agent_features(*host_agent).beacon_metrics;
+                feature.failure(now);
+                TASK_LOG(INFO) << "agent " << host_agent->al_mac
+                               << " returned no beacon report for " << sta_mac
+                               << " (supports them): relaying "
+                               << son::roaming::to_string(feature.state());
+            } else if (valid_beacon_measurement_report_count == 0) {
+                // Not a single report from the station: don't try 11k again
+                // for it, use cross measurements from now on.
+                TASK_LOG(INFO) << sta_mac << " sent no 11k beacon report, not asking again";
+                station->beacon_report_unresponsive = true;
+            }
         }
 
         if (responsiveness_precentage_11k < RESPONSIVENESS_PRECENT_11K_THRESHOLD) {
@@ -1689,13 +1716,19 @@ void optimal_path_task::work()
         auto host_agent =
             database.get_agent_by_radio_uid(tlvf::mac_from_string(current_hostap));
         bool host_is_prplmesh = !host_agent || host_agent->is_prplmesh;
+        bool host_btm_usable =
+            !host_agent || database.agent_features(*host_agent)
+                               .btm_steering.usable(std::chrono::steady_clock::now());
         auto method = son::roaming::steer_method(database.sta_btm_support(*station),
                                                  host_is_prplmesh,
-                                                 database.config.legacy_client_steering);
+                                                 database.config.legacy_client_steering,
+                                                 host_btm_usable);
         if (method == son::roaming::eSteerMethod::NONE) {
             TASK_LOG(INFO) << "optimal_path_task: " << sta_mac
-                           << " does not support 11v (or it is unknown), not steering it to "
-                           << chosen_bssid;
+                           << (host_btm_usable
+                                   ? " does not support 11v (or it is unknown)"
+                                   : "'s agent doesn't send BSS transition requests")
+                           << ", not steering it to " << chosen_bssid;
             finish();
             break;
         }

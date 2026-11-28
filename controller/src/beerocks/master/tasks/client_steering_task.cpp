@@ -108,6 +108,27 @@ void client_steering_task::work()
                            << " confirmed by the target agent's report";
             m_steering_success = true;
         }
+        // Learn whether an agent that isn't prplMesh sends the BSS transition
+        // requests it is asked to: the client moved, or the agent returned
+        // its answer (even a refusal), or neither.
+        {
+            auto source_agent =
+                m_database.get_agent_by_bssid(tlvf::mac_from_string(m_original_bssid));
+            if (source_agent && !source_agent->is_prplmesh &&
+                m_steering_type != son::roaming::STEERING_TYPE_DISCONNECT) {
+                auto &feature = m_database.agent_features(*source_agent).btm_steering;
+                auto now      = std::chrono::steady_clock::now();
+                if (m_steering_success || m_btm_report_received) {
+                    feature.success(now);
+                } else {
+                    feature.failure(now);
+                }
+                TASK_LOG(INFO) << "agent " << source_agent->al_mac << " BSS transition requests: "
+                               << son::roaming::to_string(feature.state()) << " (client "
+                               << (m_steering_success ? "moved" : "stayed") << ", BTM report "
+                               << (m_btm_report_received ? "received" : "missing") << ")";
+            }
+        }
         std::shared_ptr<Agent::sRadio> original_radio =
             m_database.get_radio_by_bssid(tlvf::mac_from_string(m_original_bssid));
         if (!original_radio) {

@@ -29,6 +29,8 @@ const char *to_string(eDecision decision)
         return "11v support unknown on an agent that would disconnect it, leaving it alone";
     case eDecision::CONFIRMING:
         return "below the threshold once, waiting for another report";
+    case eDecision::AGENT_CANNOT_STEER:
+        return "its agent doesn't send BSS transition requests and disconnecting is off";
     case eDecision::NO_MEASUREMENT:
         return "nothing to compare the access points with, leaving it alone";
     case eDecision::COOLDOWN:
@@ -86,9 +88,16 @@ eDecision decide(const sStation &station)
         station.host_agent_steering != AGENT_STEERING_DISALLOWED) {
         return eDecision::AGENT_STEERS;
     }
-    switch (steer_method(station.btm, station.host_is_prplmesh, station.allow_disconnect)) {
+    switch (steer_method(station.btm, station.host_is_prplmesh, station.allow_disconnect,
+                         station.host_btm_usable)) {
     case eSteerMethod::NONE:
-        return station.btm == eSupport::NO ? eDecision::NO_11V : eDecision::UNKNOWN_11V;
+        if (station.btm == eSupport::NO) {
+            return eDecision::NO_11V;
+        }
+        if (!station.host_btm_usable) {
+            return eDecision::AGENT_CANNOT_STEER;
+        }
+        return eDecision::UNKNOWN_11V;
     default:
         break;
     }
@@ -97,9 +106,9 @@ eDecision decide(const sStation &station)
     // by its agent, the EasyMesh Beacon Metrics Query for agents that aren't
     // prplMesh) until it turns out it never answers, or the prplMesh agents
     // measuring the client themselves.
-    bool beacon_report =
-        station.beacon_report != eSupport::NO && !station.beacon_report_unresponsive;
-    if (!beacon_report && !station.cross_measurement) {
+    if (choose_measurement(station.beacon_report, station.beacon_report_unresponsive,
+                           station.host_beacon_usable,
+                           station.cross_measurement) == eMeasurement::NONE) {
         return eDecision::NO_MEASUREMENT;
     }
     if (station.samples_below < MIN_SAMPLES_BELOW) {
@@ -111,16 +120,41 @@ eDecision decide(const sStation &station)
     return eDecision::EVALUATE;
 }
 
-eSteerMethod steer_method(eSupport btm, bool host_is_prplmesh, bool allow_disconnect)
+eSteerMethod steer_method(eSupport btm, bool host_is_prplmesh, bool allow_disconnect,
+                          bool host_btm_usable)
 {
     // prplMesh agents only send a BSS transition request, which a client
     // without 802.11v ignores: trying is harmless when support is unknown.
-    // Other agents disconnect a client that doesn't support it.
+    // Other agents disconnect a client that doesn't support it. An agent
+    // that doesn't send BSS transition requests at all can only move a
+    // client by disconnecting it.
     bool btm_usable = btm == eSupport::YES || (btm == eSupport::UNKNOWN && host_is_prplmesh);
-    if (btm_usable) {
+    if (btm_usable && host_btm_usable) {
         return eSteerMethod::BTM;
     }
     return allow_disconnect ? eSteerMethod::DISCONNECT : eSteerMethod::NONE;
+}
+
+eMeasurement choose_measurement(eSupport client_beacon, bool client_unresponsive,
+                                bool host_beacon_usable, bool candidates_can_measure)
+{
+    if (client_beacon != eSupport::NO && !client_unresponsive && host_beacon_usable) {
+        return eMeasurement::BEACON_REPORT;
+    }
+    return candidates_can_measure ? eMeasurement::CANDIDATES : eMeasurement::NONE;
+}
+
+const char *to_string(eFeatureState state)
+{
+    switch (state) {
+    case eFeatureState::UNKNOWN:
+        return "unknown";
+    case eFeatureState::WORKS:
+        return "works";
+    case eFeatureState::BROKEN:
+        return "not working";
+    }
+    return "?";
 }
 
 int steer_backoff_seconds(int failed_evaluations)

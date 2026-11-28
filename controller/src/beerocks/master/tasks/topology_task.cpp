@@ -943,6 +943,7 @@ bool topology_task::handle_associated_clients_tlv(ieee1905_1::CmduMessageRx &cmd
         // running steering task, as for that TLV.
         LOG(INFO) << "client connected (from the topology of " << agent.al_mac
                   << "), client_mac=" << mac << ", bssid=" << bssid;
+        database.agent_features(agent).clients_without_events = true;
         if (tasks.is_task_running(station->steering_task_id)) {
             tasks.push_event(station->steering_task_id, client_steering_task::STA_CONNECTED);
         }
@@ -1142,6 +1143,12 @@ bool topology_task::handle_topology_notification(const sMacAddr &src_mac,
     // TLV. So if we didn't receive Client Association Event TLV, we need to send
     // TOPOLOGY_QUERY_MESSAGE to figure out what has changed on the topology.
     auto client_association_event_tlv = cmdu_rx.getClass<wfa_map::tlvClientAssociationEvent>();
+    if (client_association_event_tlv) {
+        auto notifier = database.m_agents.get(src_mac);
+        if (notifier) {
+            database.agent_features(*notifier).association_events = true;
+        }
+    }
     if (!client_association_event_tlv) {
         LOG(INFO) << "wfa_map::tlvClientAssociationEvent not found, sending TOPOLOGY_QUERY_MESSAGE";
 

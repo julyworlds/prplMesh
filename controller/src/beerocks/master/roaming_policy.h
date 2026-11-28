@@ -9,6 +9,8 @@
 #ifndef _ROAMING_POLICY_H_
 #define _ROAMING_POLICY_H_
 
+#include "agent_capabilities.h"
+
 #include <cstdint>
 #include <string>
 
@@ -117,6 +119,10 @@ struct sStation {
      * (legacy_client_steering, off by default).
      */
     bool allow_disconnect = false;
+    /** Its agent relays beacon reports (learned, see agent_capabilities.h). */
+    bool host_beacon_usable = true;
+    /** Its agent sends the BSS transition requests it is asked to (learned). */
+    bool host_btm_usable = true;
 };
 
 /** What to do when a station's uplink signal is reported. */
@@ -137,6 +143,11 @@ enum class eDecision : uint8_t {
     UNKNOWN_11V,
     /** Below the threshold, waiting for another report to confirm it. */
     CONFIRMING,
+    /**
+     * Supports 802.11v but its agent doesn't send BSS transition requests,
+     * and disconnecting it isn't allowed.
+     */
+    AGENT_CANNOT_STEER,
     /** Nothing to compare the access points with. */
     NO_MEASUREMENT,
     /** Evaluated a moment ago. */
@@ -165,7 +176,25 @@ enum class eSteerMethod : uint8_t {
  * isn't prplMesh, not known) to support it; then disconnecting it only when
  * allowed.
  */
-eSteerMethod steer_method(eSupport btm, bool host_is_prplmesh, bool allow_disconnect);
+eSteerMethod steer_method(eSupport btm, bool host_is_prplmesh, bool allow_disconnect,
+                          bool host_btm_usable = true);
+
+/** How the access points are compared for a client, best first. */
+enum class eMeasurement : uint8_t {
+    /** 802.11k beacon report from the client, relayed by its agent. */
+    BEACON_REPORT,
+    /** The candidate agents measure the client (unassociated STA metrics). */
+    CANDIDATES,
+    /** Nothing to compare with. */
+    NONE,
+};
+
+/**
+ * Pick the measurement: the client's beacon report while it can give one and
+ * its agent relays it, else the candidates' measurement, else none.
+ */
+eMeasurement choose_measurement(eSupport client_beacon, bool client_unresponsive,
+                                bool host_beacon_usable, bool candidates_can_measure);
 
 /**
  * Seconds before a client is evaluated again, after evaluations that didn't
