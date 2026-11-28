@@ -648,6 +648,15 @@ void optimal_path_task::work()
                                 << (hostap_is_5ghz ? "5GHz" : "2.4GHz");
                 sta_capabilities =
                     database.get_sta_capabilities(sta_mac, sta_wifi_channel.get_freq_type());
+                // Capabilities without any HT/VHT/HE stream information (e.g.
+                // read from hostapd for a station associated before the agent
+                // started) make every estimate the minimal 1x1 20 MHz rate, so
+                // signal differences stop mattering. Use the band defaults.
+                if (sta_capabilities && !sta_capabilities->ht_ss && !sta_capabilities->vht_ss &&
+                    !sta_capabilities->he_ss) {
+                    TASK_LOG(DEBUG) << "STA capabilities have no stream information";
+                    sta_capabilities = nullptr;
+                }
                 if (sta_capabilities == nullptr) {
                     TASK_LOG(WARNING) << "STA capabilities are empty - use default capabilities";
                     if (!get_station_default_capabilities(radio_wifi_channel.get_freq_type(),
