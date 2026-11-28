@@ -281,9 +281,12 @@ namespace {
 // A client becomes a roaming candidate once its uplink RSSI drops below the
 // RSSI at which its agent hears its nearest mesh neighbour plus this margin:
 // it is then about as far away as the other agent, which may serve it better.
+// The threshold only decides when a client is evaluated; whether it moves is
+// decided by comparing the access points (11k measurements), so it is not
+// capped: with agents close to each other most clients are simply evaluated
+// more often. The floor keeps a very weak mesh link from disabling roaming.
 constexpr int MESH_ROAMING_MARGIN_DB          = 4;
 constexpr int MESH_ROAMING_THRESHOLD_MIN_DBM  = -80;
-constexpr int MESH_ROAMING_THRESHOLD_MAX_DBM  = -55;
 constexpr auto MESH_ROAMING_THRESHOLD_PERIOD  = std::chrono::seconds(15);
 // Resend the policy only when the threshold moved at least this much (RCPI
 // units, 0.5 dB each) so link RSSI jitter doesn't cause policy churn.
@@ -360,8 +363,8 @@ uint8_t mesh_rcpi_threshold(db &database, const Agent &agent, const Agent::sRadi
     } else if (!radio_is_24g && link_is_24g) {
         threshold -= database.config.roaming_band_pathloss_delta_db;
     }
-    threshold = std::max(MESH_ROAMING_THRESHOLD_MIN_DBM,
-                         std::min(MESH_ROAMING_THRESHOLD_MAX_DBM, threshold));
+    threshold = std::max(MESH_ROAMING_THRESHOLD_MIN_DBM, threshold);
+    threshold = std::min(threshold, 0); // RCPI tops out at 0 dBm
 
     return static_cast<uint8_t>((threshold + 110) * 2);
 }
@@ -984,15 +987,28 @@ bool agent_monitoring_task::send_multi_ap_policy_config_request(const sMacAddr &
         auto &radio_ap_control_policy =
             std::get<1>(steering_policy_tlv->radio_ap_control_policy_list(radio_idx));
 
+        // Agents that aren't prplMesh steer their own clients: the
+        // controller can't get 11k measurements through them, while they
+        // can ask their clients directly. Mandate agent-initiated RCPI-based
+        // steering with the roaming threshold derived from the mesh links;
+        // the agent still picks the target from its measurements, so a
+        // client is only moved if another access point is better.
+        auto steering_policy = wfa_map::tlvSteeringPolicy::eSteeringPolicy(
+            database.config.steering_policy);
+        auto rcpi_steering_threshold = database.config.rcpi_steering_threshold;
+        uint8_t mesh_threshold       = mesh_rcpi_threshold(database, *agent, *radio.second);
+        if (!agent->is_prplmesh && mesh_threshold) {
+            steering_policy = wfa_map::tlvSteeringPolicy::AGENT_INITIATED_RCPI_BASED_STEERING_MANDATED;
+            rcpi_steering_threshold = mesh_threshold;
+        }
         radio_ap_control_policy.radio_ap_mac    = radio.second->radio_uid;
         radio_ap_control_policy.steering_policy = radio.second->steering_policies.steering_policy =
-            wfa_map::tlvSteeringPolicy::eSteeringPolicy(database.config.steering_policy);
+            steering_policy;
         radio_ap_control_policy.channel_utilization_threshold =
             radio.second->steering_policies.channel_utilization_threshold =
                 database.config.channel_utilization_threshold;
         radio_ap_control_policy.rcpi_steering_threshold =
-            radio.second->steering_policies.rcpi_steering_threshold =
-                database.config.rcpi_steering_threshold;
+            radio.second->steering_policies.rcpi_steering_threshold = rcpi_steering_threshold;
         radio_idx++;
     }
 
