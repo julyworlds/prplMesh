@@ -4,6 +4,10 @@ message("${BoldWhite}Preparing ${BoldGreen}${PROJECT_NAME}${BoldWhite} for the $
 # Set the base path for the current module
 set(MODULE_PATH ${CMAKE_CURRENT_LIST_DIR})
 
+if(BWL_TYPE STREQUAL "NL80211")
+    add_definitions(-DBWL_TYPE_NL80211)
+endif()
+
 file(GLOB beerocks_agent_sources
     ${MODULE_PATH}/backhaul_manager/*.c*
     # This code should be moved to BPL
