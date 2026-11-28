@@ -387,7 +387,11 @@ std::shared_ptr<BaseClass> CmduMessageRx::parseNextTlv(wfa_map::eTlvTypeMap tlv_
         return msg.addClass<wfa_map::tlvBeaconMetricsQuery>();
     }
     case (wfa_map::eTlvTypeMap::TLV_BEACON_METRICS_RESPONSE): {
-        return msg.addClass<wfa_map::tlvBeaconMetricsResponse>();
+        // Kept raw: its Measurement Report elements have variable lengths
+        // (a refused request is 3 bytes, reports may carry subelements),
+        // which the fixed-size class misreads. The controller parses it
+        // (beacon_metrics_parser.h).
+        return msg.addClass<tlvUnknown>();
     }
     case (wfa_map::eTlvTypeMap::TLV_STEERING_REQUEST): {
         return msg.addClass<wfa_map::tlvSteeringRequest>();

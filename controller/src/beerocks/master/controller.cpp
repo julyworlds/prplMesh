@@ -10,6 +10,7 @@
 #include "roaming_policy.h"
 #include "periodic/persistent_data_commit_operation.h"
 #include "periodic/persistent_database_aging.h"
+#include "beacon_metrics_parser.h"
 #include "son_actions.h"
 #include "son_management.h"
 #include "tasks/agent_monitoring_task.h"
@@ -48,6 +49,7 @@
 #include <beerocks/tlvf/beerocks_message_control.h>
 
 #include <tlvf/AssociationRequestFrame/AssocReqFrame.h>
+#include <tlvf/ieee_1905_1/tlvUnknown.h>
 #include <tlvf/wfa_map/tlvBeaconMetricsResponse.h>
 #include <tlvf/ieee_1905_1/eMessageType.h>
 #include <tlvf/ieee_1905_1/tlvAlMacAddress.h>
@@ -3261,16 +3263,31 @@ bool Controller::handle_cmdu_1905_beacon_response(const sMacAddr &src_mac,
     auto mid = cmdu_rx.getMessageId();
     LOG(DEBUG) << "got beacon response from STA. mid: 0x" << std::hex << mid;
 
-    auto response_tlv = cmdu_rx.getClass<wfa_map::tlvBeaconMetricsResponse>();
-    if (!response_tlv) {
-        LOG(ERROR) << "Beacon Metrics Response without tlvBeaconMetricsResponse";
+    // Received raw (see CmduMessageRx): parsed element by element.
+    son::roaming::sBeaconMetricsResponse parsed;
+    bool found = false;
+    for (auto &tlv : cmdu_rx.getClassList<ieee1905_1::tlvUnknown>()) {
+        if (tlv->type() != uint8_t(wfa_map::eTlvTypeMap::TLV_BEACON_METRICS_RESPONSE)) {
+            continue;
+        }
+        found = son::roaming::parse_beacon_metrics_response(tlv->data(), tlv->data_length(),
+                                                            parsed);
+        break;
+    }
+    if (!found) {
+        LOG(ERROR) << "Beacon Metrics Response from " << src_mac
+                   << " without a valid Beacon Metrics Response TLV";
         return false;
     }
+    sMacAddr sta_mac;
+    std::copy(parsed.sta_mac.begin(), parsed.sta_mac.end(), sta_mac.oct);
+    LOG(INFO) << "Beacon Metrics Response from " << src_mac << " for " << sta_mac << ": "
+              << parsed.reports.size() << " report(s), " << parsed.without_report
+              << " refused/without report";
 
     // Only responses to the queries sent for a task (see optimal_path_task,
     // agents that don't understand the prplMesh 11k request) are handled.
-    const auto sta_mac = response_tlv->associated_sta_mac();
-    auto pending       = database.std_beacon_query_task.find(sta_mac);
+    auto pending = database.std_beacon_query_task.find(sta_mac);
     if (pending == database.std_beacon_query_task.end()) {
         return true;
     }
@@ -3278,30 +3295,24 @@ bool Controller::handle_cmdu_1905_beacon_response(const sMacAddr &src_mac,
     const auto radio_mac = database.get_sta_parent_radio(tlvf::mac_to_string(sta_mac));
 
     // Hand each report to the task as the prplMesh 11k response it expects.
-    for (uint8_t i = 0; i < response_tlv->measurement_report_list_length(); i++) {
-        auto report_tuple = response_tlv->measurement_report_list(i);
-        if (!std::get<0>(report_tuple)) {
-            break;
-        }
-        auto &report = std::get<1>(report_tuple);
-
+    for (const auto &report : parsed.reports) {
         beerocks_message::sBeaconResponse11k params{};
-        params.channel           = report.channel();
-        params.op_class          = report.op_class();
-        params.measurement_token = report.measurement_token();
-        params.rep_mode          = report.measurement_req_mode();
-        params.phy_type          = report.phy_type();
-        params.rcpi              = report.rcpi();
-        params.rsni              = report.rsni();
-        params.ant_id            = report.antenna_id();
-        params.duration          = report.duration();
-        params.parent_tsf        = report.parent_tsf();
+        params.channel           = report.channel;
+        params.op_class          = report.op_class;
+        params.measurement_token = report.token;
+        params.rep_mode          = report.req_mode;
+        params.phy_type          = report.phy_type;
+        params.rcpi              = report.rcpi;
+        params.rsni              = report.rsni;
+        params.ant_id            = report.antenna_id;
+        params.duration          = report.duration;
+        params.parent_tsf        = report.parent_tsf;
         params.sta_mac           = sta_mac;
-        params.bssid             = report.bssid();
+        std::copy(report.bssid.begin(), report.bssid.end(), params.bssid.oct);
 
-        LOG(DEBUG) << "Beacon Metrics Response from " << src_mac << ": sta " << sta_mac
-                   << " sees " << params.bssid << " rcpi " << int(params.rcpi) << " (task "
-                   << task_id << ")";
+        LOG(INFO) << "Beacon Metrics Response from " << src_mac << ": sta " << sta_mac
+                  << " sees " << params.bssid << " rcpi " << int(params.rcpi) << " (task "
+                  << task_id << ")";
 
         std::vector<uint8_t> buffer(beerocks::message::MESSAGE_BUFFER_LENGTH);
         ieee1905_1::CmduMessageTx tx(buffer.data(), buffer.size());
