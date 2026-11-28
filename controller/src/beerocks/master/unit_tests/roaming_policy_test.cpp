@@ -439,3 +439,24 @@ TEST(manual_threshold, applies_without_a_measured_link)
     l.manual_dbm       = -60;
     EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -60);
 }
+
+TEST(mesh_link_rssi, a_missing_sample_keeps_the_average)
+{
+    cSmoothedRssi r;
+    r.add(-51);
+    r.miss();
+    EXPECT_TRUE(r.valid());
+    EXPECT_EQ(r.dbm(), -51);
+}
+
+TEST(mesh_link_rssi, a_link_gone_for_good_is_forgotten)
+{
+    cSmoothedRssi r;
+    r.add(-51);
+    for (int i = 0; i < cSmoothedRssi::MAX_MISSES; i++) {
+        r.miss();
+    }
+    EXPECT_FALSE(r.valid());
+    r.add(-60);
+    EXPECT_EQ(r.dbm(), -60);
+}
