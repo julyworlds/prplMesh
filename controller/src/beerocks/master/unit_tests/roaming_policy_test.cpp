@@ -18,6 +18,8 @@
 
 #include <gtest/gtest.h>
 
+#include <vector>
+
 using namespace son::roaming;
 
 namespace {
@@ -697,4 +699,59 @@ TEST(reported_station, report_about_another_agents_bss_is_ignored)
     auto s              = reported_by_extender();
     s.reported_by_owner = false;
     EXPECT_FALSE(place_reported_station(s));
+}
+
+// --- Averaged client signal against the threshold ------------------------
+
+namespace {
+int reports_until_candidate(const std::vector<int> &reports, int threshold)
+{
+    cClientSignal signal;
+    int n = 0;
+    for (int dbm : reports) {
+        n++;
+        signal.add(dbm, threshold, "bss");
+        sStation s       = router_client();
+        s.rssi_dbm       = signal.dbm();
+        s.threshold_dbm  = threshold;
+        s.samples_below  = signal.reports_below();
+        if (decide(s) == eDecision::EVALUATE) {
+            return n;
+        }
+    }
+    return 0;
+}
+} // namespace
+
+TEST(client_signal, jumping_around_the_threshold_still_triggers)
+{
+    // Seen with the Pixel on the TP-Link near the router: never two reports
+    // in a row below -41, so it was never evaluated.
+    EXPECT_GT(reports_until_candidate({-39, -45, -40, -43, -44, -40, -43}, -41), 0);
+}
+
+TEST(client_signal, one_bad_report_of_a_good_client_does_not)
+{
+    EXPECT_EQ(reports_until_candidate({-38, -38, -48, -38, -38, -37}, -41), 0);
+}
+
+TEST(client_signal, client_clearly_below_triggers_on_the_second_report)
+{
+    EXPECT_EQ(reports_until_candidate({-55, -56, -55}, -41), 2);
+}
+
+TEST(client_signal, client_above_never_triggers)
+{
+    EXPECT_EQ(reports_until_candidate({-35, -36, -34, -38, -35}, -41), 0);
+}
+
+TEST(client_signal, another_bss_starts_afresh)
+{
+    cClientSignal signal;
+    signal.add(-60, -41, "router");
+    signal.add(-60, -41, "router");
+    EXPECT_EQ(signal.reports_below(), 2);
+    signal.add(-38, -41, "tplink");
+    EXPECT_EQ(signal.dbm(), -38);
+    EXPECT_EQ(signal.reports_below(), 0);
 }

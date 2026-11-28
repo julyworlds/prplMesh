@@ -10,6 +10,7 @@
 #define _ROAMING_POLICY_H_
 
 #include <cstdint>
+#include <string>
 
 /**
  * Client roaming decisions, kept free of the controller database so they can
@@ -260,15 +261,17 @@ bool is_mesh_link(bool bss_backhaul, bool station_is_bsta);
  */
 class cSmoothedRssi {
 public:
-    /** Weight of a new sample. */
+    /** Weight of a new sample (mesh links). */
     static constexpr double WEIGHT = 0.25;
 
     /** Samples in a row without the link before it is forgotten. */
     static constexpr int MAX_MISSES = 8;
 
+    explicit cSmoothedRssi(double weight = WEIGHT) : m_weight(weight) {}
+
     void add(int dbm)
     {
-        m_value  = m_valid ? m_value + WEIGHT * (dbm - m_value) : dbm;
+        m_value  = m_valid ? m_value + m_weight * (dbm - m_value) : dbm;
         m_valid  = true;
         m_misses = 0;
     }
@@ -286,9 +289,49 @@ public:
     int dbm() const { return static_cast<int>(m_value < 0 ? m_value - 0.5 : m_value + 0.5); }
 
 private:
+    double m_weight;
     double m_value = 0;
     bool m_valid   = false;
     int m_misses   = 0;
+};
+
+/**
+ * Uplink signal of a client against its roaming threshold, from its reports.
+ *
+ * The reports of a client near the threshold jump a few dB around it (seen:
+ * -39/-45 dBm against -41), so neither one sample nor two in a row below it
+ * is a good trigger. The signal is averaged, and the client is a candidate
+ * once the average has been below the threshold in consecutive reports: a
+ * single bad sample of a client well above it doesn't count either.
+ */
+class cClientSignal {
+public:
+    /** Weight of a new report. */
+    static constexpr double WEIGHT = 0.5;
+
+    /** Add a report; threshold 0 if none. Starts afresh on another BSS. */
+    void add(int dbm, int threshold_dbm, const std::string &bss = std::string())
+    {
+        if (bss != m_bss) {
+            *this = cClientSignal();
+            m_bss = bss;
+        }
+        m_avg.add(dbm);
+        if (threshold_dbm && m_avg.dbm() < threshold_dbm) {
+            m_below++;
+        } else {
+            m_below = 0;
+        }
+    }
+    /** Average signal (dBm). */
+    int dbm() const { return m_avg.dbm(); }
+    /** Consecutive reports with the average below the threshold. */
+    int reports_below() const { return m_below; }
+
+private:
+    cSmoothedRssi m_avg{WEIGHT};
+    int m_below = 0;
+    std::string m_bss;
 };
 
 /** Policy resend hysteresis (RCPI units, 0.5 dB each). */

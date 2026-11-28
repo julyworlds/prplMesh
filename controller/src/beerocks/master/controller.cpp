@@ -2535,14 +2535,13 @@ bool Controller::handle_tlv_associated_sta_link_metrics(const sMacAddr &src_mac,
             facts.allow_disconnect  = database.config.legacy_client_steering;
 
             auto sta_mac = sta_link_metric->sta_mac();
-            auto &below  = m_roaming_samples_below[sta_mac];
-            if (facts.threshold_dbm && facts.rssi_dbm < facts.threshold_dbm) {
-                below++;
-            } else {
-                below = 0;
+            auto &signal = m_roaming_signal[sta_mac];
+            signal.add(facts.rssi_dbm, facts.threshold_dbm, tlvf::mac_to_string(bssid_info.bssid));
+            facts.rssi_dbm      = signal.dbm(); // decide on the averaged signal
+            facts.samples_below = signal.reports_below();
+            if (!signal.reports_below()) {
                 m_roaming_attempts.erase(sta_mac); // recovered: start afresh
             }
-            facts.samples_below = below;
 
             // Evaluations that didn't move the client (it stayed, refused,
             // or nothing better was found) space out the next ones.

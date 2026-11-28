@@ -748,8 +748,8 @@ private:
 
     /** Earliest time each roaming candidate may be evaluated again. */
     std::unordered_map<sMacAddr, std::chrono::steady_clock::time_point> m_roaming_next_check;
-    /** Reports in a row below the threshold of each station. */
-    std::unordered_map<sMacAddr, int> m_roaming_samples_below;
+    /** Averaged uplink signal of each station against its threshold. */
+    std::unordered_map<sMacAddr, son::roaming::cClientSignal> m_roaming_signal;
     /** BSS of each station at its last evaluation, and evaluations in a row that didn't move it. */
     struct sRoamingAttempts {
         sMacAddr bssid;
