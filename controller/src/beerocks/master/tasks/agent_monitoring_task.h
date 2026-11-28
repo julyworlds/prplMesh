@@ -78,7 +78,11 @@ private:
     /** Roaming threshold of a radio (RCPI), 0 if unknown. */
     uint8_t mesh_rcpi_threshold(const Agent &agent, const Agent::sRadio &radio);
     /** Smoothed RSSI of the strongest mesh link of each agent. */
-    std::unordered_map<sMacAddr, son::roaming::cSmoothedRssi> m_mesh_link_rssi;
+    struct sMeshLinkAverage {
+        son::roaming::cSmoothedRssi rssi;
+        beerocks::eFreqType band = beerocks::FREQ_5G;
+    };
+    std::unordered_map<sMacAddr, sMeshLinkAverage> m_mesh_link_rssi;
     /** Roaming thresholds set by hand (dBm for 5/6 GHz and 2.4 GHz, 0 = automatic). */
     std::unordered_map<sMacAddr, std::pair<int, int>> m_manual_thresholds;
     std::chrono::steady_clock::time_point m_next_rcpi_threshold_update{};

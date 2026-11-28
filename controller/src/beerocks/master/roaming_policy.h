@@ -164,10 +164,24 @@ public:
     /** Weight of a new sample. */
     static constexpr double WEIGHT = 0.25;
 
+    /** Samples in a row without the link before it is forgotten. */
+    static constexpr int MAX_MISSES = 8;
+
     void add(int dbm)
     {
-        m_value = m_valid ? m_value + WEIGHT * (dbm - m_value) : dbm;
-        m_valid = true;
+        m_value  = m_valid ? m_value + WEIGHT * (dbm - m_value) : dbm;
+        m_valid  = true;
+        m_misses = 0;
+    }
+    /**
+     * No sample this time (the link wasn't found in the database). A miss
+     * now and then keeps the average; a link gone for good is forgotten.
+     */
+    void miss()
+    {
+        if (m_valid && ++m_misses >= MAX_MISSES) {
+            m_valid = false;
+        }
     }
     bool valid() const { return m_valid; }
     int dbm() const { return static_cast<int>(m_value < 0 ? m_value - 0.5 : m_value + 0.5); }
@@ -175,6 +189,7 @@ public:
 private:
     double m_value = 0;
     bool m_valid   = false;
+    int m_misses   = 0;
 };
 
 /** Policy resend hysteresis (RCPI units, 0.5 dB each). */

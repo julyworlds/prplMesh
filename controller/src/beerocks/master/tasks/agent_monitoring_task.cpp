@@ -368,9 +368,12 @@ uint8_t agent_monitoring_task::mesh_rcpi_threshold(const Agent &agent, const Age
     son::roaming::sMeshLink link;
     beerocks::eFreqType link_band = beerocks::FREQ_5G;
     link.have_link        = strongest_mesh_link(database, agent, link.link_rssi_dbm, link_band);
-    auto smoothed         = m_mesh_link_rssi.find(agent.al_mac);
-    if (link.have_link && smoothed != m_mesh_link_rssi.end() && smoothed->second.valid()) {
-        link.link_rssi_dbm = smoothed->second.dbm();
+    // The averaged link, also when the link is missing from one sample.
+    auto smoothed = m_mesh_link_rssi.find(agent.al_mac);
+    if (smoothed != m_mesh_link_rssi.end() && smoothed->second.rssi.valid()) {
+        link.have_link     = true;
+        link.link_rssi_dbm = smoothed->second.rssi.dbm();
+        link_band          = smoothed->second.band;
     }
     link.link_is_24g      = link_band == beerocks::FREQ_24G;
     link.radio_is_24g     = radio.get_band() == beerocks::FREQ_24G;
@@ -393,8 +396,12 @@ void agent_monitoring_task::update_mesh_rcpi_thresholds()
         }
         int link_rssi;
         beerocks::eFreqType link_band;
+        auto &smoothed = m_mesh_link_rssi[agent->al_mac];
         if (strongest_mesh_link(database, *agent, link_rssi, link_band)) {
-            m_mesh_link_rssi[agent->al_mac].add(link_rssi);
+            smoothed.rssi.add(link_rssi);
+            smoothed.band = link_band;
+        } else {
+            smoothed.rssi.miss();
         }
         for (const auto &radio : agent->radios) {
             int wanted  = mesh_rcpi_threshold(*agent, *radio.second);
