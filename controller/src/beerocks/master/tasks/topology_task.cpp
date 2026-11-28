@@ -258,6 +258,45 @@ bool topology_task::handle_topology_response(const sMacAddr &src_mac,
         }
     }
 
+    // Some agents (seen with a TP-Link RE500X) report their backhaul STA
+    // interface without the 802.11 media specific information (role and
+    // BSSID), so the loop above can't see their wireless backhaul and they
+    // stay "wired" (a WDS link shows up as a bridged LAN neighbour). If one
+    // of their interfaces is a station associated to a BSS of another agent,
+    // that is their wireless backhaul.
+    if (!agent->is_gateway &&
+        (agent->backhaul.backhaul_iface_type != beerocks::IFACE_TYPE_WIFI_UNSPECIFIED ||
+         agent->parent_mac != agent->backhaul.backhaul_interface)) {
+        for (const auto &iface_mac : interface_macs) {
+            auto bsta = database.get_station(iface_mac);
+            if (!bsta) {
+                continue;
+            }
+            auto parent_bss = bsta->get_bss();
+            if (!parent_bss) {
+                continue;
+            }
+            auto parent_agent = database.get_agent_by_bssid(parent_bss->bssid);
+            if (!parent_agent || parent_agent->al_mac == agent->al_mac) {
+                continue;
+            }
+            LOG(DEBUG) << "Wireless BH Link inferred for agent=" << agent->al_mac
+                       << " parent agent=" << parent_agent->al_mac
+                       << " parent's bss=" << parent_bss->bssid << " with bSTA=" << iface_mac;
+            agent->backhaul.parent_agent            = parent_agent;
+            agent->backhaul.backhaul_iface_type     = beerocks::IFACE_TYPE_WIFI_UNSPECIFIED;
+            agent->backhaul.backhaul_interface      = iface_mac;
+            agent->backhaul.parent_interface        = parent_bss->bssid;
+            agent->backhaul.wireless_backhaul_radio =
+                database.get_radio_by_backhaul_cap(parent_bss->bssid);
+            // BML reports the backhaul through parent_mac (a wired placeholder
+            // station for agents that joined without the prplMesh handshake).
+            agent->parent_mac = iface_mac;
+            database.set_sta_backhaul_iface_type(iface_mac, beerocks::IFACE_TYPE_WIFI_UNSPECIFIED);
+            break;
+        }
+    }
+
     // Update external agents multi ap backhaul datamodel
     if (!agent->is_gateway) {
         database.dm_set_device_multi_ap_backhaul(*agent);
