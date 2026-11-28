@@ -873,9 +873,41 @@ bool ap_wlan_hal_nl80211::sta_bss_steer(const sBtmRequestParams &params)
         cmd += " valid_int=" + std::to_string(params.valid_int_btt);
     }
 
-    // Target BSSID
-    cmd += std::string() + " neighbor=" + tlvf::mac_to_string(params.bssid) + ",0," +
-           std::to_string(params.oper_class) + "," + std::to_string(params.chan) + ",0";
+    // Target BSSID, as a Neighbor Report element clients can act on: BSSID
+    // information "reachable" + "same security" + QoS/RRM/HT (and VHT on
+    // 5 GHz), the 20 MHz operating class of the primary channel, a PHY type,
+    // and a BSS Transition Candidate Preference subelement (the candidate
+    // list is marked preferred, and a candidate without a preference reads
+    // as excluded). With all of this zeroed, phones accepted the request but
+    // only moved minutes later, after their own scans.
+    const int chan   = params.chan;
+    const bool is_5g = chan > 14;
+    int oper_class   = params.oper_class;
+    if (chan >= 1 && chan <= 13) {
+        oper_class = 81;
+    } else if (chan == 14) {
+        oper_class = 82;
+    } else if (chan >= 36 && chan <= 48) {
+        oper_class = 115;
+    } else if (chan >= 52 && chan <= 64) {
+        oper_class = 118;
+    } else if (chan >= 100 && chan <= 144) {
+        oper_class = 121;
+    } else if (chan >= 149 && chan <= 165) {
+        oper_class = 125;
+    }
+    const uint32_t bssid_info = 0x3      // AP reachability: reachable
+                                | 0x4    // security: same as the current AP
+                                | 0x20   // capability: QoS
+                                | 0x80   // capability: radio measurement
+                                | 0x800  // high throughput
+                                | (is_5g ? 0x1000 : 0); // very high throughput
+    const int phy_type        = is_5g ? 9 : 7; // VHT : HT
+    char bssid_info_str[16];
+    snprintf(bssid_info_str, sizeof(bssid_info_str), "0x%08x", bssid_info);
+    cmd += std::string() + " neighbor=" + tlvf::mac_to_string(params.bssid) + "," +
+           bssid_info_str + "," + std::to_string(oper_class) + "," + std::to_string(chan) + "," +
+           std::to_string(phy_type) + ",0301ff";
 
     // Send command
     if (!wpa_ctrl_send_msg(cmd, m_radio_info.available_vaps[params.vap_id].bss)) {
