@@ -928,6 +928,13 @@ bool cfg_get_channel_utilization_threshold(unsigned int &channel_utilization_thr
     return true;
 }
 
+bool cfg_get_agent_steering(int &mode, int &threshold_dbm)
+{
+    mode          = 2;
+    threshold_dbm = 0;
+    return true;
+}
+
 bool cfg_get_rcpi_steering_threshold(unsigned int &rcpi_steering_threshold)
 {
     int retVal = -1;

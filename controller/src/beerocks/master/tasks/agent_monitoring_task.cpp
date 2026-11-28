@@ -1111,8 +1111,16 @@ bool agent_monitoring_task::send_multi_ap_policy_config_request(const sMacAddr &
         auto rcpi_steering_threshold = database.config.rcpi_steering_threshold;
         uint8_t mesh_threshold       = mesh_rcpi_threshold(database, *agent, *radio.second);
         if (!agent->is_prplmesh && mesh_threshold) {
-            steering_policy = wfa_map::tlvSteeringPolicy::AGENT_INITIATED_RCPI_BASED_STEERING_ALLOWED;
-            rcpi_steering_threshold = mesh_threshold;
+            // agent_steering / agent_steering_threshold_dbm (UCI) let the
+            // agent's own steering be disabled, or limited to clients with a
+            // poor signal, if it fights the controller's decisions.
+            int agent_mode = 2, agent_threshold_dbm = 0;
+            beerocks::bpl::cfg_get_agent_steering(agent_mode, agent_threshold_dbm);
+            steering_policy = wfa_map::tlvSteeringPolicy::eSteeringPolicy(agent_mode);
+            rcpi_steering_threshold =
+                agent_threshold_dbm ? uint8_t((agent_threshold_dbm + 110) * 2) : mesh_threshold;
+            LOG(INFO) << "Agent-initiated steering for radio " << radio.second->radio_uid
+                      << ": policy " << agent_mode << ", RCPI " << int(rcpi_steering_threshold);
         }
         radio_ap_control_policy.radio_ap_mac    = radio.second->radio_uid;
         radio_ap_control_policy.steering_policy = radio.second->steering_policies.steering_policy =
