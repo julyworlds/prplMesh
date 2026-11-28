@@ -1058,7 +1058,7 @@ bool agent_monitoring_task::send_multi_ap_policy_config_request(const sMacAddr &
     }
 
     if (!agent->disallowed_local_steering_stations.empty() &&
-        steering_policy_tlv->alloc_local_steering_disallowed_sta_list(
+        !steering_policy_tlv->alloc_local_steering_disallowed_sta_list(
             agent->disallowed_local_steering_stations.size())) {
         LOG(ERROR) << "alloc_local_steering_disallowed_sta_list() has failed!";
         return false;
@@ -1073,7 +1073,7 @@ bool agent_monitoring_task::send_multi_ap_policy_config_request(const sMacAddr &
     }
 
     if (!agent->disallowed_btm_steering_stations.empty() &&
-        steering_policy_tlv->alloc_btm_steering_disallowed_sta_list(
+        !steering_policy_tlv->alloc_btm_steering_disallowed_sta_list(
             agent->disallowed_btm_steering_stations.size())) {
         LOG(ERROR) << "alloc_btm_steering_disallowed_sta_list() has failed!";
         return false;
