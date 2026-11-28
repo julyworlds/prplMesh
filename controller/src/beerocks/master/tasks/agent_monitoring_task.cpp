@@ -1001,16 +1001,16 @@ bool agent_monitoring_task::send_multi_ap_policy_config_request(const sMacAddr &
 
         // Agents that aren't prplMesh steer their own clients: the
         // controller can't get 11k measurements through them, while they
-        // can ask their clients directly. Mandate agent-initiated RCPI-based
-        // steering with the roaming threshold derived from the mesh links;
-        // the agent still picks the target from its measurements, so a
-        // client is only moved if another access point is better.
+        // can ask their clients directly. Allow (not mandate) agent-initiated
+        // RCPI-based steering with the roaming threshold derived from the
+        // mesh links: below it the agent may move a client, and only does
+        // when it finds a better access point.
         auto steering_policy = wfa_map::tlvSteeringPolicy::eSteeringPolicy(
             database.config.steering_policy);
         auto rcpi_steering_threshold = database.config.rcpi_steering_threshold;
         uint8_t mesh_threshold       = mesh_rcpi_threshold(database, *agent, *radio.second);
         if (!agent->is_prplmesh && mesh_threshold) {
-            steering_policy = wfa_map::tlvSteeringPolicy::AGENT_INITIATED_RCPI_BASED_STEERING_MANDATED;
+            steering_policy = wfa_map::tlvSteeringPolicy::AGENT_INITIATED_RCPI_BASED_STEERING_ALLOWED;
             rcpi_steering_threshold = mesh_threshold;
         }
         radio_ap_control_policy.radio_ap_mac    = radio.second->radio_uid;
