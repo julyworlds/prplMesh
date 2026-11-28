@@ -287,6 +287,11 @@ namespace {
 // more often. The floor keeps a very weak mesh link from disabling roaming.
 constexpr int MESH_ROAMING_MARGIN_DB          = 4;
 constexpr int MESH_ROAMING_THRESHOLD_MIN_DBM  = -80;
+// Without a wireless mesh link (wired backhaul) there is no RSSI between the
+// agents to derive the threshold from: assume a 5 GHz link at this RSSI
+// (threshold -65 dBm on 5 GHz, band-adjusted on 2.4 GHz) unless
+// sta_reporting_rcpi_threshold is configured.
+constexpr int MESH_ROAMING_FALLBACK_LINK_DBM = -69;
 constexpr auto MESH_ROAMING_THRESHOLD_PERIOD  = std::chrono::seconds(15);
 // Resend the policy only when the threshold moved at least this much (RCPI
 // units, 0.5 dB each) so link RSSI jitter doesn't cause policy churn.
@@ -351,7 +356,14 @@ uint8_t mesh_rcpi_threshold(db &database, const Agent &agent, const Agent::sRadi
     int link_rssi;
     beerocks::eFreqType link_band;
     if (!strongest_mesh_link(database, agent, link_rssi, link_band)) {
-        return 0;
+        if (database.get_all_connected_agents().size() < 2) {
+            return 0; // no other agent to roam to
+        }
+        if (database.config.sta_reporting_rcpi_threshold) {
+            return database.config.sta_reporting_rcpi_threshold;
+        }
+        link_rssi = MESH_ROAMING_FALLBACK_LINK_DBM;
+        link_band = beerocks::FREQ_5G;
     }
 
     int threshold     = link_rssi + MESH_ROAMING_MARGIN_DB;
