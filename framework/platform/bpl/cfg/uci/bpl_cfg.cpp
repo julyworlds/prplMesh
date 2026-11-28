@@ -20,6 +20,7 @@
 #include <mapf/common/logger.h>
 #include <mapf/common/utils.h>
 
+#include <cstring>
 #include <fstream>
 
 using namespace mapf;
@@ -115,9 +116,13 @@ int cfg_get_management_mode()
 {
     int retVal                                = 0;
     char mgmt_mode[BPL_GW_DB_MANAGE_MODE_LEN] = {0};
-    if (cfg_get_prplmesh_param("management_mode", mgmt_mode, BPL_GW_DB_MANAGE_MODE_LEN) < 0) {
-        MAPF_ERR("cfg_get_management_mode: Failed to read management_mode");
-        retVal = -1;
+    if (cfg_get_prplmesh_param("management_mode", mgmt_mode, BPL_GW_DB_MANAGE_MODE_LEN) < 0 ||
+        !mgmt_mode[0]) {
+        // Missing (e.g. dropped by a web form because it equals the
+        // default): the package default, as the init script assumes.
+        MAPF_WARN("cfg_get_management_mode: management_mode not set, using "
+                  "Multi-AP-Controller-and-Agent");
+        retVal = BPL_MGMT_MODE_MULTIAP_CONTROLLER_AGENT;
     } else {
         std::string mode_str(mgmt_mode);
         if (mode_str == "Multi-AP-Controller-and-Agent") {
@@ -140,8 +145,14 @@ int cfg_get_management_mode()
 
 int cfg_get_management_mode(std::string &mode)
 {
-    mode.resize(BPL_GW_DB_MANAGE_MODE_LEN);
-    return cfg_get_prplmesh_param("management_mode", &mode[0], BPL_GW_DB_MANAGE_MODE_LEN);
+    mode.assign(BPL_GW_DB_MANAGE_MODE_LEN, '\0');
+    if (cfg_get_prplmesh_param("management_mode", &mode[0], BPL_GW_DB_MANAGE_MODE_LEN) < 0 ||
+        !mode[0]) {
+        mode = "Multi-AP-Controller-and-Agent"; // package default when not set
+        return RETURN_OK;
+    }
+    mode.resize(strnlen(mode.c_str(), BPL_GW_DB_MANAGE_MODE_LEN));
+    return RETURN_OK;
 }
 
 int cfg_get_certification_mode()
@@ -498,8 +509,7 @@ int cfg_get_preferred_radio_band(int *preferred_radio_band)
     char backhaul_band[BPL_BACKHAUL_BAND_LEN] = {0};
     if (cfg_get_prplmesh_param("backhaul_band", backhaul_band, BPL_BACKHAUL_BAND_LEN) ==
         RETURN_ERR) {
-        MAPF_ERR("cfg_get_preferred_radio_band: Failed to read backhaul_band\n");
-        return RETURN_ERR;
+        return RETURN_OK; // not set: automatic
     }
 
     std::string preferred_bh_band(backhaul_band);

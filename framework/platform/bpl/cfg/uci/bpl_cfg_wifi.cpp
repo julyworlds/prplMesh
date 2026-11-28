@@ -75,9 +75,16 @@ bpl_cfg_get_explicit_bss_profiles(std::list<son::wireless_utils::sBssInfoConf> &
         configuration.network_key = options["key"];
         // An absent encryption option must not silently fall back to an
         // open network; intentionally open profiles say 'none' explicitly.
+        // With a password it means the default (WPA2/WPA3 mixed): web forms
+        // drop options equal to their default.
         if (options["encryption"].empty()) {
-            LOG(ERROR) << "Missing encryption in explicit BSS profile " << section_name;
-            return false;
+            if (options["key"].empty()) {
+                LOG(ERROR) << "Missing encryption in explicit BSS profile " << section_name;
+                return false;
+            }
+            LOG(WARNING) << "No encryption in BSS profile " << section_name
+                         << ", using the default sae-mixed";
+            options["encryption"] = "sae-mixed";
         }
         configuration.authentication_type =
             wifi_cfg_utils::authentication_from_uci(options["encryption"]);
