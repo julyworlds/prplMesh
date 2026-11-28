@@ -9,6 +9,7 @@
 #include "roaming_policy.h"
 
 #include <algorithm>
+#include <cstdlib>
 
 namespace son {
 namespace roaming {
@@ -107,6 +108,19 @@ uint8_t mesh_threshold_rcpi(const sMeshLink &link)
     threshold = std::max(MESH_ROAMING_THRESHOLD_MIN_DBM, threshold);
     threshold = std::min(threshold, 0); // RCPI tops out at 0 dBm
     return dbm_to_rcpi(threshold);
+}
+
+bool is_mesh_link(bool bss_backhaul, bool station_is_bsta)
+{
+    return bss_backhaul && station_is_bsta;
+}
+
+bool mesh_threshold_update_needed(uint8_t current_rcpi, uint8_t wanted_rcpi)
+{
+    if (!wanted_rcpi) {
+        return false;
+    }
+    return std::abs(int(wanted_rcpi) - int(current_rcpi)) >= MESH_ROAMING_THRESHOLD_HYST_RCPI;
 }
 
 } // namespace roaming
