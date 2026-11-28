@@ -8,6 +8,9 @@
 
 #include "db.h"
 
+#include <cstdio>
+#include <fstream>
+
 #include "../tasks/agent_monitoring_task.h"
 #include <bcl/beerocks_qos_utils.h>
 #include <bcl/beerocks_string_utils.h>
@@ -3096,6 +3099,86 @@ void db::update_node_11v_responsiveness(Station &station, bool success)
 }
 
 bool db::get_node_11v_capability(const Station &station) { return station.m_supports_11v; }
+
+static constexpr const char *KNOWN_STA_CAPS_FILE = "/tmp/prplmesh_sta_caps";
+
+son::roaming::eSupport db::sta_btm_support(Station &station)
+{
+    using son::roaming::eSupport;
+    if (!station.m_supports_11v) {
+        return eSupport::NO; // repeated requests without an answer
+    }
+    auto caps = station.capabilities;
+    if (caps && caps->valid) {
+        return caps->btm_supported ? eSupport::YES : eSupport::NO;
+    }
+    auto known = m_known_sta_caps.find(station.mac);
+    return known != m_known_sta_caps.end() ? known->second.btm : eSupport::UNKNOWN;
+}
+
+son::roaming::eSupport db::sta_beacon_report_support(Station &station)
+{
+    using son::roaming::eSupport;
+    auto caps = station.capabilities;
+    if (caps && caps->valid && caps->rrm_supported != beerocks::message::STA_CAPS_RRM_UNKNOWN) {
+        return caps->rrm_supported ? eSupport::YES : eSupport::NO;
+    }
+    auto known = m_known_sta_caps.find(station.mac);
+    return known != m_known_sta_caps.end() ? known->second.beacon_report : eSupport::UNKNOWN;
+}
+
+void db::load_known_sta_caps()
+{
+    std::ifstream in(KNOWN_STA_CAPS_FILE);
+    std::string mac;
+    int btm, beacon_report;
+    while (in >> mac >> btm >> beacon_report) {
+        auto sta_mac = tlvf::mac_from_string(mac);
+        if (sta_mac != beerocks::net::network_utils::ZERO_MAC) {
+            m_known_sta_caps[sta_mac] = {son::roaming::eSupport(btm),
+                                         son::roaming::eSupport(beacon_report)};
+        }
+    }
+    LOG(INFO) << "Capabilities of " << m_known_sta_caps.size() << " stations remembered";
+}
+
+void db::remember_sta_caps(Station &station)
+{
+    using son::roaming::eSupport;
+    auto caps = station.capabilities;
+    if (!caps || !caps->valid) {
+        return;
+    }
+    auto known = m_known_sta_caps.find(station.mac);
+    sKnownStaCaps now{caps->btm_supported ? eSupport::YES : eSupport::NO, eSupport::UNKNOWN};
+    if (caps->rrm_supported != beerocks::message::STA_CAPS_RRM_UNKNOWN) {
+        now.beacon_report = caps->rrm_supported ? eSupport::YES : eSupport::NO;
+    } else if (known != m_known_sta_caps.end()) {
+        now.beacon_report = known->second.beacon_report;
+    }
+    if (known != m_known_sta_caps.end() && known->second.btm == now.btm &&
+        known->second.beacon_report == now.beacon_report) {
+        return;
+    }
+    m_known_sta_caps[station.mac] = now;
+    save_known_sta_caps();
+}
+
+void db::save_known_sta_caps()
+{
+    const std::string tmp = std::string(KNOWN_STA_CAPS_FILE) + ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::trunc);
+        if (!out) {
+            return;
+        }
+        for (const auto &entry : m_known_sta_caps) {
+            out << tlvf::mac_to_string(entry.first) << ' ' << int(entry.second.btm) << ' '
+                << int(entry.second.beacon_report) << '\n';
+        }
+    }
+    std::rename(tmp.c_str(), KNOWN_STA_CAPS_FILE);
+}
 
 std::shared_ptr<Agent::sRadio::sBss> db::add_bss(Agent::sRadio &radio, const sMacAddr &bssid,
                                                  const std::string &ssid, int vap_id)

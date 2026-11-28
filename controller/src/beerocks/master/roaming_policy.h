@@ -28,6 +28,12 @@ constexpr uint8_t AGENT_STEERING_DISALLOWED = 0;
 constexpr uint8_t AGENT_STEERING_MANDATED   = 1;
 constexpr uint8_t AGENT_STEERING_ALLOWED    = 2;
 
+/**
+ * Reports in a row below the threshold before a client is evaluated: one
+ * bad sample (a phone turned in the hand) doesn't make it a candidate.
+ */
+constexpr int MIN_SAMPLES_BELOW = 2;
+
 /** Facts about a station whose uplink signal was reported. */
 struct sStation {
     /** Backhaul station of an extender (its link to the mesh), not a client. */
@@ -53,6 +59,13 @@ struct sStation {
     bool cross_measurement = false;
     /** Evaluated recently, or an evaluation is still running. */
     bool cooldown = false;
+    /** Reports in a row below the threshold, this one included. */
+    int samples_below = MIN_SAMPLES_BELOW;
+    /**
+     * Clients without 802.11v may be moved by disconnecting them
+     * (legacy_client_steering, off by default).
+     */
+    bool allow_disconnect = false;
 };
 
 /** What to do when a station's uplink signal is reported. */
@@ -65,6 +78,14 @@ enum class eDecision : uint8_t {
     AGENT_STEERS,
     /** Can't be moved without disconnecting it (no 802.11v). */
     NO_11V,
+    /**
+     * On an agent that isn't prplMesh and not known to support 802.11v:
+     * a steering request makes that agent disconnect a client without it
+     * (EasyMesh 11.5), so it isn't sent.
+     */
+    UNKNOWN_11V,
+    /** Below the threshold, waiting for another report to confirm it. */
+    CONFIRMING,
     /** Nothing to compare the access points with. */
     NO_MEASUREMENT,
     /** Evaluated a moment ago. */
@@ -77,6 +98,34 @@ const char *to_string(eDecision decision);
 
 /** Decide what to do with a station whose uplink signal was reported. */
 eDecision decide(const sStation &station);
+
+/** How a client is moved once the evaluation picked another access point. */
+enum class eSteerMethod : uint8_t {
+    /** 802.11v BSS transition request: the client moves without disconnecting. */
+    BTM,
+    /** Blocked on its access point and disconnected, it reconnects elsewhere. */
+    DISCONNECT,
+    /** Not moved. */
+    NONE,
+};
+
+/**
+ * Steering method for a client: BTM unless it is known (or, on an agent that
+ * isn't prplMesh, not known) to support it; then disconnecting it only when
+ * allowed.
+ */
+eSteerMethod steer_method(eSupport btm, bool host_is_prplmesh, bool allow_disconnect);
+
+/**
+ * Seconds before a client is evaluated again, after evaluations that didn't
+ * move it (it stayed, refused, or nothing better was found): 60 s, 180 s,
+ * 600 s, and 1800 s after STEER_MAX_ATTEMPTS.
+ */
+int steer_backoff_seconds(int failed_evaluations);
+
+/** Steering type of a client steered by disconnecting it (eSteerMethod::DISCONNECT). */
+constexpr const char *STEERING_TYPE_DISCONNECT = " disconnect (no 11v) ";
+constexpr int STEER_MAX_ATTEMPTS = 5;
 
 /** Agent-initiated steering policy and RCPI threshold for an agent's radio. */
 struct sAgentSteering {

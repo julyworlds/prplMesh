@@ -1056,6 +1056,14 @@ bool cfg_get_agent_steering(int &mode, int &threshold_dbm)
     return ok;
 }
 
+bool cfg_get_legacy_client_steering(bool &enable)
+{
+    int value = 0;
+    bool ok   = cfg_get_prplmesh_param_int_default("legacy_client_steering", &value, 0) == RETURN_OK;
+    enable    = value == 1;
+    return ok;
+}
+
 bool cfg_get_agent_roaming_thresholds(std::vector<sAgentRoamingThreshold> &thresholds)
 {
     thresholds.clear();

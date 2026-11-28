@@ -25,6 +25,10 @@ const char *to_string(eDecision decision)
         return "steered by its agent";
     case eDecision::NO_11V:
         return "does not support 11v, leaving it alone";
+    case eDecision::UNKNOWN_11V:
+        return "11v support unknown on an agent that would disconnect it, leaving it alone";
+    case eDecision::CONFIRMING:
+        return "below the threshold once, waiting for another report";
     case eDecision::NO_MEASUREMENT:
         return "nothing to compare the access points with, leaving it alone";
     case eDecision::COOLDOWN:
@@ -47,8 +51,11 @@ eDecision decide(const sStation &station)
         station.host_agent_steering != AGENT_STEERING_DISALLOWED) {
         return eDecision::AGENT_STEERS;
     }
-    if (station.btm == eSupport::NO) {
-        return eDecision::NO_11V;
+    switch (steer_method(station.btm, station.host_is_prplmesh, station.allow_disconnect)) {
+    case eSteerMethod::NONE:
+        return station.btm == eSupport::NO ? eDecision::NO_11V : eDecision::UNKNOWN_11V;
+    default:
+        break;
     }
 
     // Measurements of the other access points: 11k from the client, which
@@ -59,10 +66,39 @@ eDecision decide(const sStation &station)
     if (!beacon_report && !station.cross_measurement) {
         return eDecision::NO_MEASUREMENT;
     }
+    if (station.samples_below < MIN_SAMPLES_BELOW) {
+        return eDecision::CONFIRMING;
+    }
     if (station.cooldown) {
         return eDecision::COOLDOWN;
     }
     return eDecision::EVALUATE;
+}
+
+eSteerMethod steer_method(eSupport btm, bool host_is_prplmesh, bool allow_disconnect)
+{
+    // prplMesh agents only send a BSS transition request, which a client
+    // without 802.11v ignores: trying is harmless when support is unknown.
+    // Other agents disconnect a client that doesn't support it.
+    bool btm_usable = btm == eSupport::YES || (btm == eSupport::UNKNOWN && host_is_prplmesh);
+    if (btm_usable) {
+        return eSteerMethod::BTM;
+    }
+    return allow_disconnect ? eSteerMethod::DISCONNECT : eSteerMethod::NONE;
+}
+
+int steer_backoff_seconds(int failed_evaluations)
+{
+    if (failed_evaluations <= 0) {
+        return 60;
+    }
+    if (failed_evaluations >= STEER_MAX_ATTEMPTS) {
+        return 1800;
+    }
+    if (failed_evaluations == 1) {
+        return 180;
+    }
+    return 600;
 }
 
 sAgentSteering agent_steering(bool is_prplmesh, uint8_t controller_policy, uint8_t controller_rcpi,

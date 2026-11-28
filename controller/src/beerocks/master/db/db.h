@@ -12,6 +12,7 @@
 #include "agent.h"
 #include "station.h"
 #include "unassociatedStation.h"
+#include "../roaming_policy.h"
 
 #include <bcl/beerocks_defines.h>
 #include <bcl/beerocks_logging.h>
@@ -259,6 +260,8 @@ public:
         unsigned int steering_policy;
         unsigned int channel_utilization_threshold;
         unsigned int rcpi_steering_threshold;
+        // Clients without 802.11v may be moved by disconnecting them.
+        bool legacy_client_steering = false;
     } sDbMasterConfig;
 
     typedef struct {
@@ -1746,6 +1749,23 @@ public:
 
     void update_node_11v_responsiveness(Station &station, bool success);
     bool get_node_11v_capability(const Station &mac);
+
+    /**
+     * 802.11v (BTM) and 802.11k (beacon report) support of a station: from
+     * its association frame, else as remembered from an earlier association
+     * (a station on an agent that doesn't report the frame, or after a
+     * controller restart), else unknown. 11v is also NO after repeated
+     * steering requests without any answer.
+     */
+    son::roaming::eSupport sta_btm_support(Station &station);
+    son::roaming::eSupport sta_beacon_report_support(Station &station);
+
+    /**
+     * Remember the capabilities of the stations, across agents and
+     * controller restarts (in RAM, the file survives prplMesh restarts).
+     */
+    void load_known_sta_caps();
+    void remember_sta_caps(Station &station);
 
     bool set_radio_iface_name(const sMacAddr &mac, const std::string &iface_name);
     std::string get_radio_iface_name(const sMacAddr &mac);
@@ -3627,6 +3647,13 @@ public:
                                            const std::string &radio_dm_path);
 
     std::shared_ptr<Agent::sEthSwitch> get_eth_switch(const sMacAddr &mac);
+
+    struct sKnownStaCaps {
+        son::roaming::eSupport btm;
+        son::roaming::eSupport beacon_report;
+    };
+    std::unordered_map<sMacAddr, sKnownStaCaps> m_known_sta_caps;
+    void save_known_sta_caps();
 
 private:
     /**

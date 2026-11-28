@@ -460,3 +460,84 @@ TEST(mesh_link_rssi, a_link_gone_for_good_is_forgotten)
     r.add(-60);
     EXPECT_EQ(r.dbm(), -60);
 }
+
+// --- Confirmation, 802.11v and disconnection -----------------------------
+
+TEST(roaming_confirmation, one_report_below_the_threshold_is_not_enough)
+{
+    auto s          = router_client();
+    s.samples_below = 1;
+    EXPECT_EQ(decide(s), eDecision::CONFIRMING);
+}
+
+TEST(roaming_confirmation, two_reports_in_a_row_are_evaluated)
+{
+    auto s          = router_client();
+    s.samples_below = 2;
+    EXPECT_EQ(decide(s), eDecision::EVALUATE);
+}
+
+TEST(roaming_11v, unknown_support_on_the_router_is_tried)
+{
+    // The router only sends a BSS transition request: harmless if ignored.
+    EXPECT_EQ(steer_method(eSupport::UNKNOWN, true, false), eSteerMethod::BTM);
+}
+
+TEST(roaming_11v, unknown_support_on_the_extender_is_left_alone)
+{
+    // The extender would disconnect a client without 802.11v (EasyMesh 11.5).
+    auto s              = extender_client();
+    s.cross_measurement = true;
+    s.btm               = eSupport::UNKNOWN;
+    EXPECT_EQ(decide(s), eDecision::UNKNOWN_11V);
+}
+
+TEST(roaming_11v, known_support_on_the_extender_is_evaluated)
+{
+    // Known from when the phone was on the router.
+    auto s              = extender_client();
+    s.cross_measurement = true;
+    s.btm               = eSupport::YES;
+    EXPECT_EQ(decide(s), eDecision::EVALUATE);
+    EXPECT_EQ(steer_method(s.btm, false, false), eSteerMethod::BTM);
+}
+
+TEST(roaming_disconnect, never_by_default)
+{
+    EXPECT_EQ(steer_method(eSupport::NO, true, false), eSteerMethod::NONE);
+    EXPECT_EQ(steer_method(eSupport::NO, false, false), eSteerMethod::NONE);
+    EXPECT_EQ(steer_method(eSupport::UNKNOWN, false, false), eSteerMethod::NONE);
+}
+
+TEST(roaming_disconnect, allowed_for_clients_without_11v)
+{
+    auto s             = router_client();
+    s.btm              = eSupport::NO;
+    s.allow_disconnect = true;
+    EXPECT_EQ(decide(s), eDecision::EVALUATE);
+    EXPECT_EQ(steer_method(eSupport::NO, true, true), eSteerMethod::DISCONNECT);
+    EXPECT_EQ(steer_method(eSupport::UNKNOWN, false, true), eSteerMethod::DISCONNECT);
+}
+
+TEST(roaming_disconnect, never_for_a_client_with_11v)
+{
+    EXPECT_EQ(steer_method(eSupport::YES, true, true), eSteerMethod::BTM);
+    EXPECT_EQ(steer_method(eSupport::YES, false, true), eSteerMethod::BTM);
+    EXPECT_EQ(steer_method(eSupport::UNKNOWN, true, true), eSteerMethod::BTM);
+}
+
+// --- Back-off after evaluations that didn't move the client --------------
+
+TEST(roaming_backoff, grows_with_each_evaluation_that_did_not_move_it)
+{
+    EXPECT_EQ(steer_backoff_seconds(0), 60);
+    EXPECT_EQ(steer_backoff_seconds(1), 180);
+    EXPECT_EQ(steer_backoff_seconds(2), 600);
+    EXPECT_EQ(steer_backoff_seconds(STEER_MAX_ATTEMPTS - 1), 600);
+}
+
+TEST(roaming_backoff, almost_gives_up_after_the_maximum_attempts)
+{
+    EXPECT_EQ(steer_backoff_seconds(STEER_MAX_ATTEMPTS), 1800);
+    EXPECT_EQ(steer_backoff_seconds(STEER_MAX_ATTEMPTS + 10), 1800);
+}
