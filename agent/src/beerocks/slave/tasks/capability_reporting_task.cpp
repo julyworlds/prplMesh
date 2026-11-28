@@ -575,14 +575,15 @@ bool CapabilityReportingTask::prepare_ap_capability_message(bool early)
 
     /**
      * Only advertise what this agent actually does: it doesn't implement
-     * agent-initiated RCPI-based steering, and the nl80211 BWL has no
-     * unassociated STA RSSI measurement (stubs), so a controller relying on
-     * these would wait for measurements that never come.
+     * agent-initiated RCPI-based steering, and the nl80211 BWL can only
+     * measure stations on the radio's own channel (it listens on a monitor
+     * interface), so a controller relying on more would wait for
+     * measurements that never come.
      */
     ap_capability_tlv->value().support_agent_initiated_rcpi_based_steering = false;
 #ifdef BWL_TYPE_NL80211
     ap_capability_tlv->value().support_unassociated_sta_link_metrics_on_non_operating_bssid = false;
-    ap_capability_tlv->value().support_unassociated_sta_link_metrics_on_operating_bssid     = false;
+    ap_capability_tlv->value().support_unassociated_sta_link_metrics_on_operating_bssid     = true;
 #else
     ap_capability_tlv->value().support_unassociated_sta_link_metrics_on_non_operating_bssid = true;
     ap_capability_tlv->value().support_unassociated_sta_link_metrics_on_operating_bssid     = true;

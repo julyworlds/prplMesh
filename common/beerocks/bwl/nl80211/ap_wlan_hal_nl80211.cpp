@@ -15,6 +15,14 @@
 #include <bcl/son/son_wireless_utils.h>
 #include <bwl/key_value_parser.h>
 #include <cmath>
+#include <fstream>
+#include <linux/filter.h>
+#include <linux/if_ether.h>
+#include <linux/if_packet.h>
+#include <net/if.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
 #include <cstdio>
 #include <easylogging++.h>
 #include <hostapd/configuration.h>
@@ -351,7 +359,12 @@ ap_wlan_hal_nl80211::ap_wlan_hal_nl80211(const std::string &iface_name, hal_even
     m_filtered_events.insert({});
 }
 
-ap_wlan_hal_nl80211::~ap_wlan_hal_nl80211() {}
+ap_wlan_hal_nl80211::~ap_wlan_hal_nl80211()
+{
+    if (m_unassoc_thread.joinable()) {
+        m_unassoc_thread.join();
+    }
+}
 
 HALState ap_wlan_hal_nl80211::attach(bool block)
 {
@@ -1143,13 +1156,200 @@ bool ap_wlan_hal_nl80211::update_vap_credentials(
     return true;
 }
 
+/**
+ * @brief Average signal (dBm) of the frames a station sends, heard on a
+ * temporary monitor interface of the radio.
+ *
+ * Works for stations of other access points on the same channel (e.g.
+ * clients of a mesh extender whose backhaul uses this radio's channel):
+ * the radio hears their frames even though they aren't addressed to it.
+ *
+ * @param radio_iface An interface of the radio (to find its phy).
+ * @param mac The station's MAC address (transmitter address of its frames).
+ * @param max_ms Maximum listening time.
+ * @param max_samples Stop after this many frames.
+ * @param [out] samples Number of frames heard.
+ * @return Average signal in dBm, or RSSI_INVALID if nothing was heard.
+ */
+static int8_t measure_station_signal(const std::string &radio_iface, const sMacAddr &mac,
+                                     int max_ms, int max_samples, int &samples)
+{
+    samples = 0;
+
+    std::string phy;
+    std::ifstream phy_file("/sys/class/net/" + radio_iface + "/phy80211/name");
+    if (!(phy_file >> phy) || phy.empty()) {
+        LOG(ERROR) << "No phy found for " << radio_iface;
+        return beerocks::RSSI_INVALID;
+    }
+    const std::string mon = phy + "-pmmon";
+    if (mon.size() >= IFNAMSIZ) {
+        LOG(ERROR) << "Monitor interface name too long: " << mon;
+        return beerocks::RSSI_INVALID;
+    }
+
+    auto run = [](const std::string &cmd) { return std::system((cmd + " >/dev/null 2>&1").c_str()); };
+    run("iw dev " + mon + " del");
+    if (run("iw phy " + phy + " interface add " + mon + " type monitor flags otherbss") != 0 ||
+        run("ip link set " + mon + " up") != 0) {
+        LOG(ERROR) << "Failed to create monitor interface " << mon;
+        run("iw dev " + mon + " del");
+        return beerocks::RSSI_INVALID;
+    }
+
+    float sum_mw = 0;
+    int fd       = socket(AF_PACKET, SOCK_RAW, htons(ETH_P_ALL));
+    if (fd < 0) {
+        LOG(ERROR) << "socket(AF_PACKET) failed: " << strerror(errno);
+    } else {
+        // Keep only frames whose transmitter address (802.11 addr2, 10 bytes
+        // after the radiotap header, whose length is little endian) is mac.
+        uint32_t mac_hi = (uint32_t(mac.oct[0]) << 24) | (uint32_t(mac.oct[1]) << 16) |
+                          (uint32_t(mac.oct[2]) << 8) | uint32_t(mac.oct[3]);
+        uint32_t mac_lo = (uint32_t(mac.oct[4]) << 8) | uint32_t(mac.oct[5]);
+        struct sock_filter code[] = {
+            BPF_STMT(BPF_LD | BPF_B | BPF_ABS, 3),
+            BPF_STMT(BPF_ALU | BPF_LSH | BPF_K, 8),
+            BPF_STMT(BPF_MISC | BPF_TAX, 0),
+            BPF_STMT(BPF_LD | BPF_B | BPF_ABS, 2),
+            BPF_STMT(BPF_ALU | BPF_OR | BPF_X, 0),
+            BPF_STMT(BPF_MISC | BPF_TAX, 0),
+            BPF_STMT(BPF_LD | BPF_W | BPF_IND, 10),
+            BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, mac_hi, 0, 3),
+            BPF_STMT(BPF_LD | BPF_H | BPF_IND, 14),
+            BPF_JUMP(BPF_JMP | BPF_JEQ | BPF_K, mac_lo, 0, 1),
+            BPF_STMT(BPF_RET | BPF_K, 0xffff),
+            BPF_STMT(BPF_RET | BPF_K, 0),
+        };
+        struct sock_fprog prog = {sizeof(code) / sizeof(code[0]), code};
+
+        struct sockaddr_ll addr = {};
+        addr.sll_family         = AF_PACKET;
+        addr.sll_protocol       = htons(ETH_P_ALL);
+        addr.sll_ifindex        = if_nametoindex(mon.c_str());
+
+        if (setsockopt(fd, SOL_SOCKET, SO_ATTACH_FILTER, &prog, sizeof(prog)) < 0 ||
+            bind(fd, reinterpret_cast<struct sockaddr *>(&addr), sizeof(addr)) < 0) {
+            LOG(ERROR) << "Failed to set up capture on " << mon << ": " << strerror(errno);
+        } else {
+            auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(max_ms);
+            uint8_t buf[512];
+            while (samples < max_samples) {
+                auto left = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                deadline - std::chrono::steady_clock::now())
+                                .count();
+                if (left <= 0) {
+                    break;
+                }
+                struct pollfd pfd = {fd, POLLIN, 0};
+                if (poll(&pfd, 1, int(left)) <= 0) {
+                    continue;
+                }
+                ssize_t len = recv(fd, buf, sizeof(buf), MSG_TRUNC);
+                if (len < 8) {
+                    continue;
+                }
+                len = std::min<ssize_t>(len, sizeof(buf));
+
+                // Radiotap: skip the present bitmaps, then walk the fields of
+                // the first bitmap up to the antenna signal (bit 5).
+                uint16_t rt_len = buf[2] | (buf[3] << 8);
+                uint32_t present =
+                    buf[4] | (buf[5] << 8) | (buf[6] << 16) | (uint32_t(buf[7]) << 24);
+                if (rt_len > len || !(present & (1 << 5))) {
+                    continue;
+                }
+                size_t off   = 8;
+                uint32_t ext = present;
+                while ((ext & 0x80000000u) && off + 4 <= rt_len) {
+                    ext = buf[off] | (buf[off + 1] << 8) | (buf[off + 2] << 16) |
+                          (uint32_t(buf[off + 3]) << 24);
+                    off += 4;
+                }
+                static const uint8_t field_size[]  = {8, 1, 1, 4, 2};
+                static const uint8_t field_align[] = {8, 1, 1, 2, 1};
+                bool bad_fcs                       = false;
+                for (int bit = 0; bit < 5; bit++) {
+                    if (!(present & (1 << bit))) {
+                        continue;
+                    }
+                    off = (off + field_align[bit] - 1) & ~size_t(field_align[bit] - 1);
+                    if (bit == 1 && off < rt_len) {
+                        bad_fcs = buf[off] & 0x40;
+                    }
+                    off += field_size[bit];
+                }
+                if (bad_fcs || off >= rt_len || size_t(len) < rt_len + 16u ||
+                    memcmp(buf + rt_len + 10, mac.oct, 6) != 0) {
+                    continue;
+                }
+                int8_t signal = int8_t(buf[off]);
+                if (signal >= 0 || signal <= beerocks::RSSI_MIN) {
+                    continue;
+                }
+                sum_mw += std::pow(10.0f, signal / 10.0f);
+                samples++;
+            }
+        }
+        close(fd);
+    }
+
+    run("ip link set " + mon + " down");
+    run("iw dev " + mon + " del");
+
+    if (!samples) {
+        return beerocks::RSSI_INVALID;
+    }
+    return int8_t(std::lround(10 * std::log10(sum_mw / samples)));
+}
+
 bool ap_wlan_hal_nl80211::sta_unassoc_rssi_measurement(const std::string &mac, int chan,
                                                        beerocks::eWiFiBandwidth bw,
                                                        int vht_center_frequency, int delay,
                                                        int window_size)
 {
-    LOG(TRACE) << __func__ << " - NOT IMPLEMENTED!";
-    return false;
+    // Only stations on this radio's channel can be heard without leaving it.
+    if (chan != get_radio_info().channel) {
+        LOG(DEBUG) << "Can't measure " << mac << " on channel " << chan
+                   << ", the radio is on channel " << get_radio_info().channel;
+        return false;
+    }
+    if (m_unassoc_running) {
+        LOG(WARNING) << "A station measurement is already running";
+        return false;
+    }
+    if (m_unassoc_thread.joinable()) {
+        m_unassoc_thread.join();
+    }
+
+    static constexpr int MEASUREMENT_MAX_MS      = 4000;
+    static constexpr int MEASUREMENT_MAX_SAMPLES = 8;
+
+    m_unassoc_running = true;
+    auto sta_mac      = tlvf::mac_from_string(mac);
+    auto iface        = get_iface_name();
+    m_unassoc_thread  = std::thread([this, sta_mac, iface]() {
+        int samples   = 0;
+        int8_t signal = measure_station_signal(iface, sta_mac, MEASUREMENT_MAX_MS,
+                                               MEASUREMENT_MAX_SAMPLES, samples);
+        LOG(INFO) << "Station " << sta_mac << " heard " << samples << " times, signal "
+                  << int(signal) << " dBm";
+
+        auto msg_buff =
+            ALLOC_SMART_BUFFER(sizeof(sACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_RESPONSE));
+        auto msg =
+            reinterpret_cast<sACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_RESPONSE *>(msg_buff.get());
+        if (msg) {
+            memset(msg_buff.get(), 0, sizeof(sACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_RESPONSE));
+            msg->params.result.mac = sta_mac;
+            msg->params.rx_rssi    = signal;
+            msg->params.rx_snr     = beerocks::SNR_INVALID;
+            msg->params.rx_packets = int8_t(std::min(samples, 127));
+            event_queue_push(Event::STA_Unassoc_RSSI, msg_buff);
+        }
+        m_unassoc_running = false;
+    });
+    return true;
 }
 
 bool ap_wlan_hal_nl80211::sta_softblock_add(
