@@ -11,9 +11,11 @@
 #include <bcl/beerocks_utils.h>
 #include <bcl/network/network_utils.h>
 #include <bcl/son/son_assoc_frame_utils.h>
+#include <tlvf/AssociationRequestFrame/AssocReqFrame.h>
 #include <bcl/son/son_wireless_utils.h>
 #include <bwl/key_value_parser.h>
 #include <cmath>
+#include <cstdio>
 #include <easylogging++.h>
 #include <hostapd/configuration.h>
 #include <linux/nl80211.h>
@@ -1479,6 +1481,78 @@ static std::shared_ptr<char> parse_sta_block(const std::string &reply, int vap_i
     return msg_buff;
 }
 
+
+// The (re)association request of a station hostapd already knows, as kept by
+// hostapd and returned by its ubus get_sta_ies method (base64, full 802.11
+// frame). Used for stations that were associated before the agent started,
+// whose frame was never seen as a management frame event. Returns the frame
+// body (without the 24 byte header) and whether it is a reassociation.
+static bool hostapd_sta_assoc_frame(const std::string &ifname, const sMacAddr &mac,
+                                    std::vector<uint8_t> &body, bool &reassoc)
+{
+    std::string cmd = "ubus call hostapd." + ifname + " get_sta_ies '{\"address\":\"" +
+                      tlvf::mac_to_string(mac) + "\"}' 2>/dev/null";
+    FILE *pipe = popen(cmd.c_str(), "r");
+    if (!pipe) {
+        return false;
+    }
+    std::string out;
+    char chunk[512];
+    size_t n;
+    while ((n = fread(chunk, 1, sizeof(chunk), pipe)) > 0) {
+        out.append(chunk, n);
+    }
+    pclose(pipe);
+
+    const std::string key = "\"assoc_frame\": \"";
+    auto start            = out.find(key);
+    if (start == std::string::npos) {
+        return false;
+    }
+    start += key.length();
+    auto end = out.find('"', start);
+    if (end == std::string::npos) {
+        return false;
+    }
+
+    // base64 decode
+    std::vector<uint8_t> frame;
+    uint32_t acc = 0;
+    int bits     = 0;
+    for (auto i = start; i < end; i++) {
+        char c = out[i];
+        int v;
+        if (c >= 'A' && c <= 'Z') {
+            v = c - 'A';
+        } else if (c >= 'a' && c <= 'z') {
+            v = c - 'a' + 26;
+        } else if (c >= '0' && c <= '9') {
+            v = c - '0' + 52;
+        } else if (c == '+') {
+            v = 62;
+        } else if (c == '/') {
+            v = 63;
+        } else {
+            continue; // '=' padding, escapes
+        }
+        acc = (acc << 6) | uint32_t(v);
+        bits += 6;
+        if (bits >= 8) {
+            bits -= 8;
+            frame.push_back(uint8_t((acc >> bits) & 0xff));
+        }
+    }
+
+    constexpr size_t header_len = 24;
+    if (frame.size() <= header_len ||
+        frame.size() - header_len > beerocks::message::ASSOCIATION_MAX_LENGTH) {
+        return false;
+    }
+    reassoc = ((frame[0] >> 4) & 0x0f) == 2; // subtype 2: reassociation request
+    body.assign(frame.begin() + header_len, frame.end());
+    return true;
+}
+
 bool ap_wlan_hal_nl80211::generate_connected_clients_events(
     bool &is_finished_all_clients, std::chrono::steady_clock::time_point max_iteration_timeout)
 {
@@ -1583,6 +1657,34 @@ bool ap_wlan_hal_nl80211::generate_connected_clients_events(
                 continue; // unchanged client: no duplicate event
             }
             m_connected_clients[sta_mac] = m_vap_id_in_progress;
+
+            // Attach the (re)association request hostapd kept for it, so its
+            // capabilities (HT/VHT/HE, 11k, 11v) are the real ones and the
+            // agent can answer Client Capability Queries, like for a station
+            // that associates while the agent runs.
+            std::vector<uint8_t> frame_body;
+            bool reassoc = false;
+            if (hostapd_sta_assoc_frame(vap_iface, sta_mac, frame_body, reassoc)) {
+                auto msg = reinterpret_cast<sACTION_APMANAGER_CLIENT_ASSOCIATED_NOTIFICATION *>(
+                    msg_buff.get());
+                auto frame = assoc_frame::AssocReqFrame::parse(
+                    frame_body.data(), frame_body.size(),
+                    reassoc ? assoc_frame::AssocReqFrame::REASSOCIATION_REQUEST
+                            : assoc_frame::AssocReqFrame::ASSOCIATION_REQUEST);
+                beerocks::message::sRadioCapabilities caps{};
+                if (frame &&
+                    son::assoc_frame_utils::get_station_capabilities_from_assoc_frame(frame,
+                                                                                    caps)) {
+                    caps.band_5g_capable |= msg->params.capabilities.band_5g_capable;
+                    caps.band_2g_capable |= msg->params.capabilities.band_2g_capable;
+                    msg->params.capabilities = caps;
+                    std::copy(frame_body.begin(), frame_body.end(),
+                              msg->params.association_frame);
+                    msg->params.association_frame_length = frame_body.size();
+                    LOG(DEBUG) << "Using hostapd's association frame for " << sta_mac;
+                }
+            }
+
             LOG(DEBUG) << "Importing connected client " << sta_mac << " on " << vap_iface;
             event_queue_push(Event::STA_Connected, msg_buff);
         }
