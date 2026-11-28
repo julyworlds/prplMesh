@@ -933,6 +933,16 @@ bool topology_task::handle_associated_clients_tlv(ieee1905_1::CmduMessageRx &cmd
         son_actions::handle_completed_connection(database, cmdu_tx, tasks,
                                                  tlvf::mac_to_string(mac));
 
+        // Agents that aren't prplMesh (TP-Link extender) send Topology
+        // Notifications without the Client Association Event TLV: the client
+        // list of the Topology Response is their association event. Tell a
+        // running steering task, as for that TLV.
+        LOG(INFO) << "client connected (from the topology of " << agent.al_mac
+                  << "), client_mac=" << mac << ", bssid=" << bssid;
+        if (tasks.is_task_running(station->steering_task_id)) {
+            tasks.push_event(station->steering_task_id, client_steering_task::STA_CONNECTED);
+        }
+
         // No (re)association frame was seen for it: ask the agent for its
         // capabilities (11k/11v support is needed to decide how to roam it).
         if (cmdu_tx.create(0, ieee1905_1::eMessageType::CLIENT_CAPABILITY_QUERY_MESSAGE)) {
