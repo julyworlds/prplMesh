@@ -768,7 +768,10 @@ private:
                          const std::shared_ptr<Agent> &host_agent,
                          sRoamingSuggestions &suggestions, int rssi_dbm, int threshold_dbm);
     /** Some prplMesh agent other than host_agent can measure stations of other access points. */
-    bool other_agent_can_measure(const std::shared_ptr<Agent> &host_agent);
+    bool other_agent_can_measure(const std::shared_ptr<Agent> &host_agent, int client_channel);
+    /** Unassociated STA Link Metrics for a roaming evaluation (agents that aren't prplMesh). */
+    void handle_unassoc_response_for_roaming(const sMacAddr &src_mac,
+                                             ieee1905_1::CmduMessageRx &cmdu_rx);
     periodic_operation_pool operations;
     beerocks::controller_ucc_listener m_controller_ucc_listener;
 

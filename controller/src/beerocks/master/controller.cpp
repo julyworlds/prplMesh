@@ -51,6 +51,7 @@
 #include <tlvf/AssociationRequestFrame/AssocReqFrame.h>
 #include <tlvf/ieee_1905_1/tlvUnknown.h>
 #include <tlvf/wfa_map/tlvBeaconMetricsResponse.h>
+#include <tlvf/wfa_map/tlvUnassociatedStaLinkMetricsResponse.h>
 #include <tlvf/ieee_1905_1/eMessageType.h>
 #include <tlvf/ieee_1905_1/tlvAlMacAddress.h>
 #include <tlvf/ieee_1905_1/tlvAutoconfigFreqBand.h>
@@ -663,6 +664,10 @@ bool Controller::handle_cmdu_1905_1_message(uint32_t iface_index, const sMacAddr
     case ieee1905_1::eMessageType::HIGHER_LAYER_RESPONSE_MESSAGE:
     case ieee1905_1::eMessageType::LINK_METRIC_RESPONSE_MESSAGE:
     case ieee1905_1::eMessageType::UNASSOCIATED_STA_LINK_METRICS_RESPONSE_MESSAGE:
+        // Stored and acknowledged by the link metrics task; measurements for
+        // a roaming evaluation also go to it.
+        handle_unassoc_response_for_roaming(src_mac, cmdu_rx);
+        return true;
     case ieee1905_1::eMessageType::CLIENT_CAPABILITY_REPORT_MESSAGE:
     case ieee1905_1::eMessageType::CHANNEL_PREFERENCE_REPORT_MESSAGE:
     case ieee1905_1::eMessageType::CHANNEL_SELECTION_RESPONSE_MESSAGE:
@@ -2533,7 +2538,8 @@ bool Controller::handle_tlv_associated_sta_link_metrics(const sMacAddr &src_mac,
             facts.beacon_report_unresponsive = !database.sta_beacon_reports(station->mac).usable(now);
             // A client can be measured by the other prplMesh agents (probe
             // requests it sends while scanning, or its frames on their channel).
-            facts.cross_measurement = other_agent_can_measure(host_agent);
+            facts.cross_measurement = other_agent_can_measure(
+                host_agent, database.get_radio_wifi_channel(radio->radio_uid).get_channel());
             facts.allow_disconnect  = database.config.legacy_client_steering;
             if (host_agent) {
                 auto &features           = database.agent_features(*host_agent);
@@ -2658,15 +2664,113 @@ void Controller::suggest_roaming(Station &station, const sMacAddr &bssid,
                            " [roaming suggestion] ", " 11v (BTM) ", false);
 }
 
-bool Controller::other_agent_can_measure(const std::shared_ptr<Agent> &host_agent)
+void Controller::handle_unassoc_response_for_roaming(const sMacAddr &src_mac,
+                                                     ieee1905_1::CmduMessageRx &cmdu_rx)
 {
+    auto tlv   = cmdu_rx.getClass<wfa_map::tlvUnassociatedStaLinkMetricsResponse>();
+    auto agent = database.m_agents.get(src_mac);
+    if (!tlv || !agent) {
+        return;
+    }
+    auto now = std::chrono::steady_clock::now();
+    LOG(INFO) << "Unassociated STA Link Metrics Response from " << src_mac << ": "
+              << int(tlv->sta_list_length()) << " station(s)";
+    for (int i = 0; i < tlv->sta_list_length(); i++) {
+        auto entry = tlv->sta_list(i);
+        if (!std::get<0>(entry)) {
+            break;
+        }
+        const auto &metrics = std::get<1>(entry);
+        auto pending        = database.std_unassoc_query_task.find(metrics.sta_mac);
+        if (pending == database.std_unassoc_query_task.end()) {
+            continue;
+        }
+        auto station = database.get_station(metrics.sta_mac);
+        if (!station || metrics.uplink_rcpi_dbm_enc == 0 ||
+            metrics.uplink_rcpi_dbm_enc > beerocks::RCPI_MAX) {
+            continue;
+        }
+        // The radio of that agent on the reported channel.
+        std::shared_ptr<Agent::sRadio> radio;
+        for (const auto &entry_radio : agent->radios) {
+            if (entry_radio.second &&
+                database.get_radio_wifi_channel(entry_radio.second->radio_uid).get_channel() ==
+                    metrics.channel_number) {
+                radio = entry_radio.second;
+                break;
+            }
+        }
+        if (!radio) {
+            continue;
+        }
+        auto radio_mac = tlvf::mac_to_string(radio->radio_uid);
+        int8_t rssi    = son::wireless_utils::convert_rssi_from_rcpi(metrics.uplink_rcpi_dbm_enc);
+        station->set_cross_rx_rssi(radio_mac, rssi, son::roaming::STANDARD_UNASSOC_PACKETS);
+        // The cross measurement reads a backhaul radio's value from its 5 GHz
+        // sibling (see optimal_path_task::is_measurement_valid).
+        bool backhaul_radio = agent->backhaul.wireless_backhaul_radio &&
+                              agent->backhaul.wireless_backhaul_radio->radio_uid == radio->radio_uid;
+        auto sibling = backhaul_radio ? database.get_5ghz_sibling_bss(radio_mac) : std::string();
+        if (!sibling.empty()) {
+            station->set_cross_rx_rssi(sibling, rssi, son::roaming::STANDARD_UNASSOC_PACKETS);
+        }
+        database.radio_unassoc_metrics(radio->radio_uid).success(now);
+        LOG(INFO) << "Agent " << src_mac << " hears " << metrics.sta_mac << " at " << int(rssi)
+                  << " dBm on channel " << int(metrics.channel_number) << " (radio " << radio_mac
+                  << ", task " << pending->second << ")";
+
+        // Hand it to the evaluation as the prplMesh measurement it waits for.
+        std::vector<uint8_t> buffer(beerocks::message::MESSAGE_BUFFER_LENGTH);
+        ieee1905_1::CmduMessageTx tx(buffer.data(), buffer.size());
+        auto vs = beerocks::message_com::create_vs_message<
+            beerocks_message::cACTION_CONTROL_CLIENT_RX_RSSI_MEASUREMENT_RESPONSE>(tx,
+                                                                                 pending->second);
+        if (!vs) {
+            continue;
+        }
+        vs->params().result.mac = metrics.sta_mac;
+        vs->params().rx_rssi    = rssi;
+        vs->params().rx_packets = son::roaming::STANDARD_UNASSOC_PACKETS;
+        if (!tx.finalize()) {
+            continue;
+        }
+        ieee1905_1::CmduMessageRx rx(buffer.data(), buffer.size());
+        if (!rx.parse()) {
+            continue;
+        }
+        auto header = beerocks::message_com::parse_intel_vs_message(rx);
+        if (header) {
+            m_task_pool.response_received(radio_mac, header);
+        }
+    }
+}
+
+bool Controller::other_agent_can_measure(const std::shared_ptr<Agent> &host_agent,
+                                         int client_channel)
+{
+    auto now = std::chrono::steady_clock::now();
     for (const auto &agent : database.get_all_connected_agents()) {
-        if (!agent || agent == host_agent || !agent->is_prplmesh) {
+        if (!agent || agent == host_agent) {
             continue;
         }
         for (const auto &radio : agent->radios) {
-            if (radio.second &&
-                radio.second->ap_capabilities.support_unassociated_sta_link_metrics_on_operating_bssid) {
+            if (!radio.second) {
+                continue;
+            }
+            bool on_channel =
+                radio.second->ap_capabilities.support_unassociated_sta_link_metrics_on_operating_bssid;
+            if (agent->is_prplmesh) {
+                if (on_channel) {
+                    return true;
+                }
+                continue;
+            }
+            // Other agents: the standard query, on their channel, while
+            // the radio doesn't answer empty.
+            int radio_channel = database.get_radio_wifi_channel(radio.second->radio_uid).get_channel();
+            if (son::roaming::standard_unassoc_candidate(
+                    false, on_channel, radio_channel, client_channel,
+                    database.radio_unassoc_metrics(radio.second->radio_uid).usable(now))) {
                 return true;
             }
         }

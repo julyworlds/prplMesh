@@ -193,6 +193,50 @@ TEST(client_beacon_reports, client_that_never_answers_stops_after_two)
     EXPECT_TRUE(reports.usable(t0 + std::chrono::hours(6)));
 }
 
+TEST(standard_unassoc, extender_radio_on_the_client_channel)
+{
+    // RE500X 2.4 GHz radio on channel 3, client of the router on channel 3.
+    EXPECT_TRUE(standard_unassoc_candidate(false, true, 3, 3, true));
+}
+
+TEST(standard_unassoc, not_for_prplmesh_agents_or_other_channels)
+{
+    EXPECT_FALSE(standard_unassoc_candidate(true, true, 36, 36, true));  // own measurement
+    EXPECT_FALSE(standard_unassoc_candidate(false, false, 36, 36, true)); // not advertised
+    EXPECT_FALSE(standard_unassoc_candidate(false, true, 36, 44, true));  // only on its channel
+    EXPECT_FALSE(standard_unassoc_candidate(false, true, 0, 0, true));    // channel unknown
+}
+
+TEST(standard_unassoc, radio_answering_empty_is_dropped_then_retried)
+{
+    // RE500X 5 GHz: advertised, but the driver has no signal for probes.
+    auto t0 = clk::now();
+    cLearnedFeature radio;
+    radio.failure(t0);
+    EXPECT_TRUE(standard_unassoc_candidate(false, true, 36, 36, radio.usable(t0)));
+    radio.failure(t0);
+    EXPECT_FALSE(standard_unassoc_candidate(false, true, 36, 36, radio.usable(t0)));
+    EXPECT_TRUE(standard_unassoc_candidate(false, true, 36, 36,
+                                           radio.usable(t0 + std::chrono::hours(6))));
+}
+
+TEST(standard_unassoc, empty_5ghz_leaves_the_mac_to_suggestions)
+{
+    // Mac on the router (5 GHz, empty table reports, BTM): with the
+    // extender's 5 GHz measurement learned as empty nothing can measure it.
+    sStation s;
+    s.host_is_prplmesh           = true;
+    s.rssi_dbm                   = -70;
+    s.threshold_dbm              = -60;
+    s.btm                        = eSupport::YES;
+    s.beacon_report              = eSupport::YES;
+    s.beacon_report_unresponsive = true;
+    s.cross_measurement          = true; // extender radio still usable
+    EXPECT_EQ(decide(s), eDecision::EVALUATE);
+    s.cross_measurement = false; // learned empty
+    EXPECT_EQ(decide(s), eDecision::SUGGEST);
+}
+
 // --- Choosing how to steer -----------------------------------------------
 
 TEST(choose_steering, btm_through_an_agent_that_sends_it)

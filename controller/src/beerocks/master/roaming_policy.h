@@ -272,6 +272,22 @@ void suggestion_sent(sSuggestions &history, int rssi_dbm, std::chrono::steady_cl
  */
 int suggestion_target(const std::vector<bool> &same_band, int next_target);
 
+/**
+ * Whether a radio of another agent can measure a client with the standard
+ * Unassociated STA Link Metrics Query (agents that aren't prplMesh; the
+ * prplMesh ones use their own measurement): it advertises it on its
+ * operating channel, it is on the client's channel, and it hasn't been
+ * learned to answer empty (see db::radio_unassoc_metrics).
+ */
+bool standard_unassoc_candidate(bool agent_is_prplmesh, bool advertises_on_channel,
+                                int radio_channel, int client_channel, bool learned_usable);
+
+/**
+ * Packet count given to a measurement from an Unassociated STA Link Metrics
+ * Response (it has none): enough for the cross measurement to count it.
+ */
+constexpr int8_t STANDARD_UNASSOC_PACKETS = 5;
+
 /** Steering type of a client steered by disconnecting it (eSteerMethod::DISCONNECT). */
 constexpr const char *STEERING_TYPE_DISCONNECT = " disconnect (no 11v) ";
 constexpr int STEER_MAX_ATTEMPTS = 5;
