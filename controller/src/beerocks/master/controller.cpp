@@ -2480,10 +2480,24 @@ bool Controller::handle_tlv_associated_sta_link_metrics(const sMacAddr &src_mac,
                 auto sta_mac_str  = tlvf::mac_to_string(sta_link_metric->sta_mac());
                 auto caps         = database.get_sta_current_capabilities(sta_mac_str);
                 bool btm_known_no = caps && caps->valid && !caps->btm_supported;
+                bool k11_known_no = (caps && caps->valid && caps->rrm_supported == 0) ||
+                                    station->beacon_report_unresponsive;
+                auto host_agent   = database.get_agent_by_radio_uid(radio->radio_uid);
                 auto &next_check  = m_roaming_next_check[sta_link_metric->sta_mac()];
-                if (btm_known_no || !database.get_node_11v_capability(*station)) {
+                if (host_agent && !host_agent->is_prplmesh) {
+                    // Steered by its own agent (agent-initiated RCPI-based
+                    // steering, see the Steering Policy), which can get 11k
+                    // measurements from it; the controller can't.
+                    LOG(DEBUG) << "Roaming candidate " << sta_mac_str
+                               << " is steered by its agent " << host_agent->al_mac;
+                } else if (btm_known_no || !database.get_node_11v_capability(*station)) {
                     LOG(DEBUG) << "Roaming candidate " << sta_mac_str
                                << " does not support 11v, leaving it alone";
+                } else if (k11_known_no) {
+                    // Nothing to decide with: no 11k, and nl80211 agents can't
+                    // measure stations of other access points.
+                    LOG(DEBUG) << "Roaming candidate " << sta_mac_str
+                               << " does not support 11k, leaving it alone";
                 } else if (now >= next_check &&
                            !m_task_pool.is_task_running(station->roaming_task_id)) {
                     next_check = now + ROAMING_CANDIDATE_COOLDOWN;
