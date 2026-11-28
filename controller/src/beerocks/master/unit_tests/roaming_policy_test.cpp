@@ -577,23 +577,54 @@ TEST(op_class, unknown_channel)
 
 TEST(beacon_report_support, radio_measurement_without_beacon_reports_is_no)
 {
-    // The Mac: RM Enabled Capabilities element (neighbor reports) but no
-    // beacon report bits. It can't answer a Beacon Metrics Query.
-    EXPECT_EQ(beacon_report_support(false, true, false, false), eSupport::NO);
+    // RM Enabled Capabilities element (neighbor reports) but no beacon
+    // report bits at all: it can't answer a Beacon Metrics Query.
+    EXPECT_EQ(beacon_report_support(false, true, false, false, false), eSupport::NO);
 }
 
 TEST(beacon_report_support, active_or_passive_beacon_reports_are_yes)
 {
-    EXPECT_EQ(beacon_report_support(false, true, true, false), eSupport::YES);
-    EXPECT_EQ(beacon_report_support(false, true, false, true), eSupport::YES);
+    EXPECT_EQ(beacon_report_support(false, true, true, false, false), eSupport::YES);
+    EXPECT_EQ(beacon_report_support(false, true, false, true, false), eSupport::YES);
 }
 
 TEST(beacon_report_support, no_radio_measurement_is_no)
 {
-    EXPECT_EQ(beacon_report_support(false, false, false, false), eSupport::NO);
+    EXPECT_EQ(beacon_report_support(false, false, false, false, false), eSupport::NO);
 }
 
 TEST(beacon_report_support, capabilities_not_from_the_frame_are_unknown)
 {
-    EXPECT_EQ(beacon_report_support(true, false, false, false), eSupport::UNKNOWN);
+    EXPECT_EQ(beacon_report_support(true, false, false, false, false), eSupport::UNKNOWN);
+}
+
+TEST(beacon_report_support, table_mode_only_is_yes)
+{
+    // The Mac: neighbor reports, link measurement and beacon table mode.
+    EXPECT_EQ(beacon_report_support(false, true, false, false, true), eSupport::YES);
+}
+
+TEST(beacon_measurement_mode, active_when_supported)
+{
+    // Pixel 8: active, passive and table.
+    EXPECT_EQ(beacon_measurement_mode(true, true, true), BEACON_MODE_ACTIVE);
+    EXPECT_EQ(beacon_measurement_mode(true, false, false), BEACON_MODE_ACTIVE);
+}
+
+TEST(beacon_measurement_mode, passive_without_active)
+{
+    EXPECT_EQ(beacon_measurement_mode(false, true, true), BEACON_MODE_PASSIVE);
+}
+
+TEST(beacon_measurement_mode, table_when_it_is_the_only_one)
+{
+    // The Mac ignores active and passive requests.
+    EXPECT_EQ(beacon_measurement_mode(false, false, true), BEACON_MODE_TABLE);
+}
+
+TEST(beacon_measurement_mode, modes_match_the_controller_values)
+{
+    EXPECT_EQ(BEACON_MODE_PASSIVE, 0);
+    EXPECT_EQ(BEACON_MODE_ACTIVE, 1);
+    EXPECT_EQ(BEACON_MODE_TABLE, 2);
 }

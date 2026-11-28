@@ -178,6 +178,7 @@ struct BML_VAP_INFO {
 #define BML_CLIENT_CAPS_11K 0x02   /* 802.11k beacon reports (active or passive) */
 #define BML_CLIENT_CAPS_11V 0x04   /* 802.11v BSS transition management */
 #define BML_CLIENT_CAPS_11K_UNKNOWN 0x08 /* 802.11k support not known */
+#define BML_CLIENT_CAPS_11K_TABLE 0x10 /* 802.11k beacon reports from the scan table only */
 
 struct BML_NODE {
 
