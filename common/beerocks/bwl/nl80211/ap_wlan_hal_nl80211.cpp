@@ -865,6 +865,14 @@ bool ap_wlan_hal_nl80211::sta_bss_steer(const sBtmRequestParams &params)
     if (params.disassoc_timer_btt) {
         cmd += std::string() + " disassoc_imminent=" + "1" +
                " disassoc_timer=" + std::to_string(params.disassoc_timer_btt);
+    } else {
+        // Without "disassociation imminent" a BSS transition request is only
+        // advisory and phones accept it but move minutes later, when their
+        // own roaming decides to (seen with a Pixel 8). Set the bit with no
+        // disassociation timer: clients act on it right away, while hostapd
+        // only disassociates when a timer is given, so nobody is
+        // disconnected.
+        cmd += " disassoc_imminent=1";
     }
     // " bss_term="  // Unused Param
     // " url="       // Unused Param
