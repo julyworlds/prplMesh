@@ -415,9 +415,10 @@ void association_handling_task::finalize_new_connection()
                                  << parent_radio_mac;
                 }
             }
-            auto new_task = std::make_shared<optimal_path_task>(
-                database, cmdu_tx, tasks, sta_mac, 6000, "handle_completed_connection");
-            tasks.add_task(new_task);
+            // No evaluation right after the connection: clients are
+            // evaluated from their uplink signal reports (roaming threshold,
+            // averaging, back-off). This one ignored all of that and pushed a
+            // phone that had just picked another access point straight back.
         }
     } else {
         LOG(INFO) << "handoff complete for " << sta_mac;

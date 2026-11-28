@@ -538,8 +538,12 @@ bool topology_task::handle_topology_response(const sMacAddr &src_mac,
                 LOG(ERROR) << "Failed to send TOPOLOGY_QUERY_MESSAGE to " << reported_neighbor_mac;
             }
 
-            // Notify the neighbor to send AP-Autoconfiguration WSC message
-            if (!son_actions::send_ap_config_renew_msg(cmdu_tx, database)) {
+            // Notify the neighbor to send AP-Autoconfiguration WSC message.
+            // Only that neighbor: a multicast Renew made every agent redo its
+            // autoconfiguration, and a TP-Link extender restarts its WiFi
+            // (dropping its clients) each time.
+            if (!son_actions::send_ap_config_renew_msg(cmdu_tx, database,
+                                                       reported_neighbor_mac)) {
                 LOG(WARNING) << "Failed to send AP-AutoConfiguration Renew";
             }
         }
