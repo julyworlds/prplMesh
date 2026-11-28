@@ -935,6 +935,12 @@ bool cfg_get_agent_steering(int &mode, int &threshold_dbm)
     return true;
 }
 
+bool cfg_get_agent_roaming_thresholds(std::vector<sAgentRoamingThreshold> &thresholds)
+{
+    thresholds.clear();
+    return true;
+}
+
 bool cfg_get_rcpi_steering_threshold(unsigned int &rcpi_steering_threshold)
 {
     int retVal = -1;

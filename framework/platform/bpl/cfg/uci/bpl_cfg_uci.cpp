@@ -296,6 +296,7 @@ int cfg_uci_get_all_options_by_section_type(char *pkg_name, char *sct_type, char
     struct uci_ptr ptr;
     if ((uci_lookup_ptr(ctx, &ptr, pkg_name, true) != UCI_OK) || !ptr.p) {
         LOG(ERROR) << __FUNCTION__ << ", uci lookup package failed!";
+        uci_free_context(ctx);
         return RETURN_ERR;
     }
 
@@ -318,6 +319,7 @@ int cfg_uci_get_all_options_by_section_type(char *pkg_name, char *sct_type, char
         }
     }
 
+    uci_free_context(ctx);
     return RETURN_OK;
 }
 

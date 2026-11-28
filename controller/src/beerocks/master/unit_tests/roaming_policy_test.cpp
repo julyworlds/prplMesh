@@ -382,3 +382,60 @@ TEST(mesh_link_rssi, a_lasting_change_is_followed)
     }
     EXPECT_NEAR(r.dbm(), -61, 1);
 }
+
+// --- Thresholds set by hand ----------------------------------------------
+
+namespace {
+sMeshLink measured_link(bool radio_is_24g)
+{
+    sMeshLink l;
+    l.have_link        = true;
+    l.link_rssi_dbm    = -51;
+    l.radio_is_24g     = radio_is_24g;
+    l.connected_agents = 2;
+    return l;
+}
+} // namespace
+
+TEST(manual_threshold, replaces_the_automatic_one)
+{
+    auto l       = measured_link(false);
+    l.manual_dbm = -65;
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -65);
+}
+
+TEST(manual_threshold, 24ghz_is_derived_from_the_5ghz_one)
+{
+    auto l       = measured_link(true);
+    l.manual_dbm = -65;
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -57);
+}
+
+TEST(manual_threshold, 24ghz_set_on_its_own)
+{
+    auto l           = measured_link(true);
+    l.manual_dbm     = -65;
+    l.manual_24g_dbm = -70;
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -70);
+}
+
+TEST(manual_threshold, only_24ghz_set_keeps_5ghz_automatic)
+{
+    auto l           = measured_link(false);
+    l.manual_24g_dbm = -70;
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -47);
+}
+
+TEST(manual_threshold, not_set_is_automatic)
+{
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(measured_link(false))), -47);
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(measured_link(true))), -39);
+}
+
+TEST(manual_threshold, applies_without_a_measured_link)
+{
+    sMeshLink l;
+    l.connected_agents = 2;
+    l.manual_dbm       = -60;
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -60);
+}

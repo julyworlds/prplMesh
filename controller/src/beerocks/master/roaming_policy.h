@@ -123,6 +123,13 @@ struct sMeshLink {
     uint8_t configured_rcpi = 0;
     /** roaming_band_pathloss_delta_db. */
     int band_delta_db = 8;
+    /**
+     * Threshold set by hand for the agent (dBm, 0 for automatic): for its
+     * 5/6 GHz radios, and for its 2.4 GHz radios (derived from the 5 GHz one
+     * with the band delta when only that one is set).
+     */
+    int manual_dbm     = 0;
+    int manual_24g_dbm = 0;
 };
 
 constexpr int MESH_ROAMING_MARGIN_DB         = 4;
@@ -135,7 +142,8 @@ constexpr int MESH_ROAMING_FALLBACK_LINK_DBM = -69;
  * The RSSI at which the agent hears its nearest mesh agent plus a margin: a
  * client weaker than that is probably closer to another agent. 2.4 GHz is
  * band adjusted, floored, and without a wireless link (wired backhaul) the
- * configured value or a fallback is used.
+ * configured value or a fallback is used. A threshold set by hand for the
+ * agent replaces all of that.
  */
 uint8_t mesh_threshold_rcpi(const sMeshLink &link);
 

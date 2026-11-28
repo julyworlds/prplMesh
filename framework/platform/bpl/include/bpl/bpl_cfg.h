@@ -18,6 +18,7 @@
 #include <net/if.h>
 #include <stdint.h>
 #include <string>
+#include <vector>
 
 namespace beerocks {
 namespace nbapi {
@@ -1356,6 +1357,27 @@ bool cfg_get_rcpi_steering_threshold(unsigned int &rcpi_steering_threshold);
  * @return True on success, otherwise false (defaults are set anyway).
  */
 bool cfg_get_agent_steering(int &mode, int &threshold_dbm);
+
+/** Roaming threshold of an agent set by hand ("agent" sections). */
+struct sAgentRoamingThreshold {
+    /** AL MAC of the agent ("al_mac"). */
+    std::string al_mac;
+    /** Threshold of its 5 and 6 GHz radios in dBm, 0 for automatic ("roaming_threshold_dbm"). */
+    int threshold_dbm = 0;
+    /** Threshold of its 2.4 GHz radios in dBm, 0 to derive it ("roaming_threshold_24g_dbm"). */
+    int threshold_24g_dbm = 0;
+};
+
+/**
+ * @brief Roaming thresholds set by hand for some agents.
+ *
+ * By default the roaming threshold of a radio is derived from the signal
+ * between the agents (mesh link + margin); these replace it for an agent.
+ *
+ * @param [out] thresholds One entry per configured agent.
+ * @return True on success, false if they couldn't be read.
+ */
+bool cfg_get_agent_roaming_thresholds(std::vector<sAgentRoamingThreshold> &thresholds);
 
 /**
  * @brief Reads enable flag setting for checking connectivity to the Controller from agent
