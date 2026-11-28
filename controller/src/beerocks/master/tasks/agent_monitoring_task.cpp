@@ -1100,12 +1100,11 @@ bool agent_monitoring_task::send_multi_ap_policy_config_request(const sMacAddr &
         auto &radio_ap_control_policy =
             std::get<1>(steering_policy_tlv->radio_ap_control_policy_list(radio_idx));
 
-        // Agents that aren't prplMesh steer their own clients: the
-        // controller can't get 11k measurements through them, while they
-        // can ask their clients directly. Allow (not mandate) agent-initiated
-        // RCPI-based steering with the roaming threshold derived from the
-        // mesh links: below it the agent may move a client, and only does
-        // when it finds a better access point.
+        // Agents that aren't prplMesh: by default (agent_steering 0) the
+        // controller decides for their clients, measuring them from its own
+        // agents when they drop below the roaming threshold. Optionally the
+        // agent may steer them itself (RCPI-based steering), but it picks the
+        // target on its own, so only with a poor-signal threshold.
         auto steering_policy = wfa_map::tlvSteeringPolicy::eSteeringPolicy(
             database.config.steering_policy);
         auto rcpi_steering_threshold = database.config.rcpi_steering_threshold;
@@ -1114,7 +1113,7 @@ bool agent_monitoring_task::send_multi_ap_policy_config_request(const sMacAddr &
             // agent_steering / agent_steering_threshold_dbm (UCI) let the
             // agent's own steering be disabled, or limited to clients with a
             // poor signal, if it fights the controller's decisions.
-            int agent_mode = 2, agent_threshold_dbm = 0;
+            int agent_mode = 0, agent_threshold_dbm = -75;
             beerocks::bpl::cfg_get_agent_steering(agent_mode, agent_threshold_dbm);
             steering_policy = wfa_map::tlvSteeringPolicy::eSteeringPolicy(agent_mode);
             rcpi_steering_threshold =

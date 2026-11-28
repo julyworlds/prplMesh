@@ -1044,14 +1044,14 @@ bool cfg_get_channel_utilization_threshold(unsigned int &channel_utilization_thr
 
 bool cfg_get_agent_steering(int &mode, int &threshold_dbm)
 {
-    bool ok = cfg_get_prplmesh_param_int_default("agent_steering", &mode, 2) == RETURN_OK;
-    ok &= cfg_get_prplmesh_param_int_default("agent_steering_threshold_dbm", &threshold_dbm, 0) ==
-          RETURN_OK;
+    bool ok = cfg_get_prplmesh_param_int_default("agent_steering", &mode, 0) == RETURN_OK;
+    ok &= cfg_get_prplmesh_param_int_default("agent_steering_threshold_dbm", &threshold_dbm,
+                                             -75) == RETURN_OK;
     if (mode < 0 || mode > 2) {
-        mode = 2;
+        mode = 0;
     }
     if (threshold_dbm > 0 || threshold_dbm < -110) {
-        threshold_dbm = 0;
+        threshold_dbm = -75;
     }
     return ok;
 }

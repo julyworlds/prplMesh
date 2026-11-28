@@ -368,7 +368,10 @@ bool client_steering_task::steer_sta()
         wfa_map::tlvSteeringRequest::REQUEST_IS_A_STEERING_MANDATE_TO_TRIGGER_STEERING;
     steering_request_tlv->request_flags().btm_disassociation_imminent_bit = m_disassoc_imminent;
 
-    steering_request_tlv->btm_disassociation_timer_ms() = m_disassoc_timer_ms;
+    // Other agents honour the timer and disassociate the client when it
+    // expires; never ask them to disconnect it, only to urge it to move.
+    steering_request_tlv->btm_disassociation_timer_ms() =
+        source_agent->is_prplmesh ? m_disassoc_timer_ms : 0;
     steering_request_tlv->bssid()                       = tlvf::mac_from_string(m_original_bssid);
 
     steering_request_tlv->alloc_sta_list();
