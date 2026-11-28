@@ -1342,11 +1342,16 @@ bool cfg_get_rcpi_steering_threshold(unsigned int &rcpi_steering_threshold);
 /**
  * @brief Agent-initiated steering for agents that are not prplMesh.
  *
+ * With policy 0 the controller decides for their clients too (measuring
+ * them from its own agents); 1 and 2 let the agent move a client whose
+ * signal drops below the threshold, to an access point it picks itself.
+ *
  * @param [out] mode Steering policy (0 disallowed, 1 RCPI-based mandated,
- *              2 RCPI-based allowed), "agent_steering", default 2.
- * @param [out] threshold_dbm RSSI threshold in dBm, 0 to use the roaming
- *              threshold derived from the mesh links,
- *              "agent_steering_threshold_dbm", default 0.
+ *              2 RCPI-based allowed), "agent_steering", default 0.
+ * @param [out] threshold_dbm RSSI threshold in dBm (a poor signal: the
+ *              agent may steer below it), 0 to use the roaming threshold
+ *              derived from the mesh links, "agent_steering_threshold_dbm",
+ *              default -75.
  *
  * @return True on success, otherwise false (defaults are set anyway).
  */

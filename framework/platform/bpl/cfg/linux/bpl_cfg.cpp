@@ -930,8 +930,8 @@ bool cfg_get_channel_utilization_threshold(unsigned int &channel_utilization_thr
 
 bool cfg_get_agent_steering(int &mode, int &threshold_dbm)
 {
-    mode          = 2;
-    threshold_dbm = 0;
+    mode          = 0;
+    threshold_dbm = -75;
     return true;
 }
 

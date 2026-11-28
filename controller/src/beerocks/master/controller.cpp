@@ -2506,16 +2506,20 @@ bool Controller::handle_tlv_associated_sta_link_metrics(const sMacAddr &src_mac,
                                     station->beacon_report_unresponsive;
                 auto host_agent   = database.get_agent_by_radio_uid(radio->radio_uid);
                 auto &next_check  = m_roaming_next_check[sta_link_metric->sta_mac()];
-                if (host_agent && !host_agent->is_prplmesh) {
-                    // Steered by its own agent (agent-initiated RCPI-based
-                    // steering, see the Steering Policy), which can get 11k
-                    // measurements from it; the controller can't.
+                // Agents that aren't prplMesh can't get 11k measurements for
+                // the controller; their clients are measured directly by the
+                // prplMesh agents on the same channel instead.
+                bool other_agent = host_agent && !host_agent->is_prplmesh;
+                if (other_agent && radio->steering_policies.steering_policy !=
+                                       wfa_map::tlvSteeringPolicy::eSteeringPolicy::
+                                           AGENT_INITIATED_STEERING_DISALLOWED) {
+                    // The agent steers its clients itself (agent_steering).
                     LOG(DEBUG) << "Roaming candidate " << sta_mac_str
                                << " is steered by its agent " << host_agent->al_mac;
                 } else if (btm_known_no || !database.get_node_11v_capability(*station)) {
                     LOG(DEBUG) << "Roaming candidate " << sta_mac_str
                                << " does not support 11v, leaving it alone";
-                } else if (k11_known_no) {
+                } else if (k11_known_no && !other_agent) {
                     // Nothing to decide with: no 11k, and nl80211 agents can't
                     // measure stations of other access points.
                     LOG(DEBUG) << "Roaming candidate " << sta_mac_str
