@@ -134,6 +134,37 @@ TEST(choose_measurement, nothing_left)
     EXPECT_EQ(choose_measurement(eSupport::NO, false, true, false), eMeasurement::NONE);
 }
 
+TEST(client_beacon_support, capabilities_win_over_a_failed_probe)
+{
+    // macOS: ignores the active probe, answers table mode.
+    EXPECT_EQ(client_beacon_support(false, true, eSupport::YES), eSupport::YES);
+}
+
+TEST(client_beacon_support, answered_probe_is_enough)
+{
+    EXPECT_EQ(client_beacon_support(true, true, eSupport::UNKNOWN), eSupport::YES);
+    EXPECT_EQ(client_beacon_support(true, true, eSupport::NO), eSupport::YES);
+}
+
+TEST(client_beacon_support, failed_probe_without_capabilities_is_no)
+{
+    EXPECT_EQ(client_beacon_support(false, true, eSupport::UNKNOWN), eSupport::NO);
+    EXPECT_EQ(client_beacon_support(false, true, eSupport::NO), eSupport::NO);
+}
+
+TEST(client_beacon_support, not_probed_keeps_the_capabilities)
+{
+    // Clients of other EasyMesh agents aren't probed.
+    EXPECT_EQ(client_beacon_support(false, false, eSupport::UNKNOWN), eSupport::UNKNOWN);
+    EXPECT_EQ(client_beacon_support(false, false, eSupport::NO), eSupport::NO);
+}
+
+TEST(choose_measurement, table_only_client_on_a_prplmesh_agent)
+{
+    auto support = client_beacon_support(false, true, eSupport::YES);
+    EXPECT_EQ(choose_measurement(support, false, true, false), eMeasurement::BEACON_REPORT);
+}
+
 // --- Choosing how to steer -----------------------------------------------
 
 TEST(choose_steering, btm_through_an_agent_that_sends_it)
