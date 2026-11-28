@@ -10,9 +10,12 @@
 #define _BWL_AP_WLAN_HAL_NL80211_H_
 
 #include "base_wlan_hal_nl80211.h"
+#include "probe_rssi_cache.h"
 #include <bwl/ap_wlan_hal.h>
 
+#include <atomic>
 #include <set>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -149,6 +152,14 @@ protected:
     }
 
 private:
+    // Probe requests heard by the radio (hostapd ubus events), used to
+    // measure stations of other access points without a monitor interface.
+    ProbeRssiCache m_probe_rssi;
+    std::thread m_probe_thread;
+    std::atomic<bool> m_probe_stop{false};
+    std::atomic<int> m_probe_listener_pid{-1};
+    void probe_listener(const std::string &ifname);
+
     // Connected-clients import and reconciliation (STA-FIRST/STA-NEXT sweep)
     static constexpr int INVALID_VAP_ID = -1;
     std::set<int> m_completed_vaps;

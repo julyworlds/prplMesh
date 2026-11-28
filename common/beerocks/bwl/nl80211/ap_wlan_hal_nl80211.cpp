@@ -15,6 +15,12 @@
 #include <bcl/son/son_wireless_utils.h>
 #include <bwl/key_value_parser.h>
 #include <cmath>
+#include <algorithm>
+#include <csignal>
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/wait.h>
+#include <unistd.h>
 #include <cstdio>
 #include <easylogging++.h>
 #include <hostapd/configuration.h>
@@ -351,7 +357,94 @@ ap_wlan_hal_nl80211::ap_wlan_hal_nl80211(const std::string &iface_name, hal_even
     m_filtered_events.insert({});
 }
 
-ap_wlan_hal_nl80211::~ap_wlan_hal_nl80211() {}
+ap_wlan_hal_nl80211::~ap_wlan_hal_nl80211()
+{
+    m_probe_stop = true;
+    int pid      = m_probe_listener_pid;
+    if (pid > 0) {
+        kill(pid, SIGTERM);
+    }
+    if (m_probe_thread.joinable()) {
+        m_probe_thread.join();
+    }
+}
+
+/**
+ * Collect the probe requests the radio hears: run "ubus subscribe" on the
+ * hostapd object of the interface and keep the signal of each station
+ * (restarted if it ends, e.g. when hostapd restarts).
+ */
+void ap_wlan_hal_nl80211::probe_listener(const std::string &ifname)
+{
+    const std::string object = "hostapd." + ifname;
+    while (!m_probe_stop) {
+        int fds[2];
+        if (pipe(fds) != 0) {
+            LOG(ERROR) << "pipe failed: " << strerror(errno);
+            return;
+        }
+        pid_t pid = fork();
+        if (pid < 0) {
+            LOG(ERROR) << "fork failed: " << strerror(errno);
+            close(fds[0]);
+            close(fds[1]);
+            return;
+        }
+        if (pid == 0) {
+            // Child: only async-signal-safe calls until exec.
+            dup2(fds[1], STDOUT_FILENO);
+            int null_fd = open("/dev/null", O_WRONLY);
+            if (null_fd >= 0) {
+                dup2(null_fd, STDERR_FILENO);
+            }
+            close(fds[0]);
+            execl("/bin/ubus", "ubus", "subscribe", object.c_str(), static_cast<char *>(nullptr));
+            _exit(127);
+        }
+        close(fds[1]);
+        m_probe_listener_pid = pid;
+        LOG(INFO) << "Listening for probe requests on " << object;
+
+        std::string pending;
+        char buf[1024];
+        while (!m_probe_stop) {
+            struct pollfd pfd = {fds[0], POLLIN, 0};
+            int ret           = poll(&pfd, 1, 1000);
+            if (ret < 0 && errno != EINTR) {
+                break;
+            }
+            if (ret <= 0) {
+                continue;
+            }
+            ssize_t len = read(fds[0], buf, sizeof(buf));
+            if (len <= 0) {
+                break; // ubus ended
+            }
+            pending.append(buf, len);
+            size_t eol;
+            while ((eol = pending.find('\n')) != std::string::npos) {
+                std::string mac;
+                int dbm;
+                if (parse_probe_event(pending.substr(0, eol), mac, dbm)) {
+                    m_probe_rssi.add(mac, dbm, ProbeRssiCache::clock::now());
+                }
+                pending.erase(0, eol + 1);
+            }
+            if (pending.size() > 65536) {
+                pending.clear();
+            }
+        }
+        close(fds[0]);
+        kill(pid, SIGTERM);
+        waitpid(pid, nullptr, 0);
+        m_probe_listener_pid = -1;
+
+        // hostapd restarting: try again in a few seconds.
+        for (int i = 0; i < 5 && !m_probe_stop; i++) {
+            sleep(1);
+        }
+    }
+}
 
 HALState ap_wlan_hal_nl80211::attach(bool block)
 {
@@ -359,6 +452,10 @@ HALState ap_wlan_hal_nl80211::attach(bool block)
 
     // On Operational send the AP_Attached event to the AP Manager
     if (state == HALState::Operational) {
+        if (!m_probe_thread.joinable()) {
+            m_probe_thread = std::thread(&ap_wlan_hal_nl80211::probe_listener, this,
+                                         get_iface_name());
+        }
         event_queue_push(Event::AP_Attached);
     }
 
@@ -1148,8 +1245,34 @@ bool ap_wlan_hal_nl80211::sta_unassoc_rssi_measurement(const std::string &mac, i
                                                        int vht_center_frequency, int delay,
                                                        int window_size)
 {
-    LOG(TRACE) << __func__ << " - NOT IMPLEMENTED!";
-    return false;
+    // From the probe requests the station sent recently (it scans on every
+    // channel, more often as its signal drops); nothing if it sent none.
+    std::string sta = mac;
+    std::transform(sta.begin(), sta.end(), sta.begin(),
+                   [](unsigned char c) { return std::tolower(c); });
+    int dbm     = beerocks::RSSI_INVALID;
+    int samples = 0;
+    if (!m_probe_rssi.get(sta, ProbeRssiCache::clock::now(), dbm, samples)) {
+        dbm = beerocks::RSSI_INVALID;
+    }
+    LOG(INFO) << "Station " << sta << ": " << samples << " probe requests in the last "
+              << int(ProbeRssiCache::MAX_AGE_SEC) << " s, signal " << dbm << " dBm";
+
+    auto msg_buff =
+        ALLOC_SMART_BUFFER(sizeof(sACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_RESPONSE));
+    auto msg =
+        reinterpret_cast<sACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_RESPONSE *>(msg_buff.get());
+    if (!msg) {
+        LOG(ERROR) << "Memory allocation failed";
+        return false;
+    }
+    memset(msg_buff.get(), 0, sizeof(sACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_RESPONSE));
+    msg->params.result.mac = tlvf::mac_from_string(sta);
+    msg->params.rx_rssi    = int8_t(dbm);
+    msg->params.rx_snr     = beerocks::SNR_INVALID;
+    msg->params.rx_packets = int8_t(std::min(samples, 127));
+    event_queue_push(Event::STA_Unassoc_RSSI, msg_buff);
+    return true;
 }
 
 bool ap_wlan_hal_nl80211::sta_softblock_add(
