@@ -315,6 +315,23 @@ std::ptrdiff_t network_map::fill_bml_station_data(db &database, std::shared_ptr<
             if (caps->btm_supported) {
                 node->client_caps |= BML_CLIENT_CAPS_11V;
             }
+        } else {
+            // No association frame for this band (agents that don't report
+            // it, e.g. a TP-Link extender): what is remembered from earlier
+            // associations, as used for the steering decisions.
+            auto btm = database.sta_btm_support(*station);
+            auto rrm = database.sta_beacon_report_support(*station);
+            if (btm != son::roaming::eSupport::UNKNOWN || rrm != son::roaming::eSupport::UNKNOWN) {
+                node->client_caps = BML_CLIENT_CAPS_KNOWN;
+                if (rrm == son::roaming::eSupport::UNKNOWN) {
+                    node->client_caps |= BML_CLIENT_CAPS_11K_UNKNOWN;
+                } else if (rrm == son::roaming::eSupport::YES) {
+                    node->client_caps |= BML_CLIENT_CAPS_11K;
+                }
+                if (btm == son::roaming::eSupport::YES) {
+                    node->client_caps |= BML_CLIENT_CAPS_11V;
+                }
+            }
         }
     }
 
