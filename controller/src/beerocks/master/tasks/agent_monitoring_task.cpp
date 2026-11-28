@@ -291,16 +291,14 @@ namespace {
 // (threshold -65 dBm on 5 GHz, band-adjusted on 2.4 GHz) unless
 // sta_reporting_rcpi_threshold is configured.
 constexpr auto MESH_ROAMING_THRESHOLD_PERIOD  = std::chrono::seconds(15);
-// Resend the policy only when the threshold moved at least this much (RCPI
-// units, 0.5 dB each) so link RSSI jitter doesn't cause policy churn.
-constexpr int MESH_ROAMING_THRESHOLD_HYST_RCPI = 6;
 
 /**
  * Strongest wireless mesh link of an agent, as RSSI (dBm) and band.
  *
- * The stations connected to a backhaul BSS are the backhaul stations of
- * other agents, and the RSSI the parent measures for them is the RSSI of
- * that mesh link. It counts for the parent and for the agent owning the
+ * The backhaul stations (bSTA) connected to a backhaul BSS are the links of
+ * other agents (a combined BSS also has clients, which must not count), and
+ * the RSSI the parent measures for them is the RSSI of that mesh link. It
+ * counts for the parent and for the agent owning the
  * backhaul station (found by its interfaces, or as a child of the parent).
  * This doesn't rely on agent->backhaul, which is inferred as wired for
  * extenders whose WDS link shows up as a bridged LAN neighbour.
@@ -320,8 +318,8 @@ bool strongest_mesh_link(db &database, const Agent &agent, int &rssi, beerocks::
                 }
                 for (const auto &sta_entry : bss.second->connected_stations) {
                     const auto &sta = sta_entry.second;
-                    if (!sta || !sta->stats_info ||
-                        sta->stats_info->rx_rssi == beerocks::RSSI_INVALID) {
+                    if (!sta || !son::roaming::is_mesh_link(true, sta->is_bSta()) ||
+                        !sta->stats_info || sta->stats_info->rx_rssi == beerocks::RSSI_INVALID) {
                         continue;
                     }
 
@@ -373,7 +371,7 @@ void agent_monitoring_task::update_mesh_rcpi_thresholds()
         for (const auto &radio : agent->radios) {
             int wanted  = mesh_rcpi_threshold(database, *agent, *radio.second);
             int current = radio.second->metric_reporting_policies.sta_reporting_rcpi_threshold;
-            if (!wanted || std::abs(wanted - current) < MESH_ROAMING_THRESHOLD_HYST_RCPI) {
+            if (!son::roaming::mesh_threshold_update_needed(current, wanted)) {
                 continue;
             }
             LOG(INFO) << "Roaming threshold of agent " << agent->al_mac << " changes ("

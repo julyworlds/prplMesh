@@ -288,3 +288,46 @@ TEST(mesh_threshold, wired_backhaul_fallback)
     l.connected_agents = 2;
     EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -65);
 }
+
+// --- Mesh link and policy updates ----------------------------------------
+
+TEST(mesh_link, extender_bsta_on_the_backhaul_bss_is_the_link)
+{
+    EXPECT_TRUE(is_mesh_link(true, true));
+}
+
+TEST(mesh_link, phone_on_a_combined_backhaul_bss_is_not_a_link)
+{
+    // A phone next to the access point (-37 dBm) used to be taken as the mesh
+    // link, raising the threshold to -33 dBm.
+    EXPECT_FALSE(is_mesh_link(true, false));
+}
+
+TEST(mesh_link, station_on_a_fronthaul_bss_is_not_a_link)
+{
+    EXPECT_FALSE(is_mesh_link(false, false));
+}
+
+TEST(policy_update, first_threshold_is_sent)
+{
+    EXPECT_TRUE(mesh_threshold_update_needed(0, dbm_to_rcpi(-47)));
+}
+
+TEST(policy_update, link_jitter_does_not_resend_the_policy)
+{
+    // Seen on the router: link RSSI moving a few dB every 15 s.
+    EXPECT_FALSE(mesh_threshold_update_needed(dbm_to_rcpi(-47), dbm_to_rcpi(-44)));
+    EXPECT_FALSE(mesh_threshold_update_needed(dbm_to_rcpi(-47), dbm_to_rcpi(-50)));
+    EXPECT_FALSE(mesh_threshold_update_needed(dbm_to_rcpi(-47), dbm_to_rcpi(-47) + 7));
+}
+
+TEST(policy_update, a_real_change_is_sent)
+{
+    EXPECT_TRUE(mesh_threshold_update_needed(dbm_to_rcpi(-47), dbm_to_rcpi(-43)));
+    EXPECT_TRUE(mesh_threshold_update_needed(dbm_to_rcpi(-47), dbm_to_rcpi(-55)));
+}
+
+TEST(policy_update, unknown_threshold_is_not_sent)
+{
+    EXPECT_FALSE(mesh_threshold_update_needed(dbm_to_rcpi(-47), 0));
+}

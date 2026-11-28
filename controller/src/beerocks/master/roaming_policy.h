@@ -139,6 +139,26 @@ constexpr int MESH_ROAMING_FALLBACK_LINK_DBM = -69;
  */
 uint8_t mesh_threshold_rcpi(const sMeshLink &link);
 
+/**
+ * Whether a station tells the RSSI of a mesh link: only backhaul stations of
+ * extenders count. A backhaul BSS may also be a fronthaul one (combined), and
+ * a phone next to the access point must not raise the roaming threshold.
+ */
+bool is_mesh_link(bool bss_backhaul, bool station_is_bsta);
+
+/** Policy resend hysteresis (RCPI units, 0.5 dB each). */
+constexpr int MESH_ROAMING_THRESHOLD_HYST_RCPI = 8;
+
+/**
+ * Whether the roaming threshold given to an agent should be updated: only
+ * when it moved at least the hysteresis, so link RSSI jitter doesn't make
+ * the controller send policy after policy.
+ *
+ * @param current_rcpi Threshold the agent has (0 if none sent yet).
+ * @param wanted_rcpi Threshold computed now (0 if unknown).
+ */
+bool mesh_threshold_update_needed(uint8_t current_rcpi, uint8_t wanted_rcpi);
+
 inline int rcpi_to_dbm(uint8_t rcpi) { return rcpi / 2 - 110; }
 inline uint8_t dbm_to_rcpi(int dbm) { return static_cast<uint8_t>((dbm + 110) * 2); }
 
