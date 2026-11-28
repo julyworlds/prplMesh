@@ -146,6 +146,29 @@ uint8_t mesh_threshold_rcpi(const sMeshLink &link);
  */
 bool is_mesh_link(bool bss_backhaul, bool station_is_bsta);
 
+/**
+ * Mesh link RSSI averaged over the samples taken every few seconds: the RSSI
+ * reported for a backhaul station jumps several dB between samples (-51 /
+ * -45 dBm on a steady link), and the threshold must not follow it.
+ */
+class cSmoothedRssi {
+public:
+    /** Weight of a new sample. */
+    static constexpr double WEIGHT = 0.25;
+
+    void add(int dbm)
+    {
+        m_value = m_valid ? m_value + WEIGHT * (dbm - m_value) : dbm;
+        m_valid = true;
+    }
+    bool valid() const { return m_valid; }
+    int dbm() const { return static_cast<int>(m_value < 0 ? m_value - 0.5 : m_value + 0.5); }
+
+private:
+    double m_value = 0;
+    bool m_valid   = false;
+};
+
 /** Policy resend hysteresis (RCPI units, 0.5 dB each). */
 constexpr int MESH_ROAMING_THRESHOLD_HYST_RCPI = 8;
 

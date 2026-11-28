@@ -10,6 +10,7 @@
 #define _AGENT_MONITORING_TASK_H_
 
 #include "../db/db.h"
+#include "../roaming_policy.h"
 #include "task.h"
 #include "task_pool.h"
 
@@ -74,6 +75,10 @@ private:
 
     /** @brief Resend the Metric Reporting Policy where the roaming threshold derived from the mesh links changed. */
     void update_mesh_rcpi_thresholds();
+    /** Roaming threshold of a radio (RCPI), 0 if unknown. */
+    uint8_t mesh_rcpi_threshold(const Agent &agent, const Agent::sRadio &radio);
+    /** Smoothed RSSI of the strongest mesh link of each agent. */
+    std::unordered_map<sMacAddr, son::roaming::cSmoothedRssi> m_mesh_link_rssi;
     std::chrono::steady_clock::time_point m_next_rcpi_threshold_update{};
 
     /** @brief Give the BSSes of prplMesh agents the other agents' BSSes with the same SSID as 802.11k neighbors. */
