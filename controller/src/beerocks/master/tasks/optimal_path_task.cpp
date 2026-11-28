@@ -163,9 +163,9 @@ void optimal_path_task::work()
         // unless their capabilities say they don't support it.
         if (!sta_support_11k && database.settings_client_11k_roaming()) {
             auto host_agent = database.get_agent_by_radio_uid(tlvf::mac_from_string(current_hostap));
-            auto caps       = database.get_sta_current_capabilities(sta_mac);
-            bool known_no   = (caps && caps->valid && (caps->rrm_supported == 0)) ||
-                            station->beacon_report_unresponsive;
+            bool known_no =
+                database.sta_beacon_report_support(*station) == son::roaming::eSupport::NO ||
+                station->beacon_report_unresponsive;
             if (host_agent && !host_agent->is_prplmesh && !known_no) {
                 TASK_LOG(DEBUG) << sta_mac << " is on a non-prplMesh agent, trying 11k";
                 sta_support_11k = true;

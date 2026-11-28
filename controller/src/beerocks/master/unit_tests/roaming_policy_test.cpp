@@ -572,3 +572,28 @@ TEST(op_class, unknown_channel)
     EXPECT_EQ(op_class_20mhz(0), 0);
     EXPECT_EQ(op_class_20mhz(200), 0);
 }
+
+// --- 802.11k beacon report support ---------------------------------------
+
+TEST(beacon_report_support, radio_measurement_without_beacon_reports_is_no)
+{
+    // The Mac: RM Enabled Capabilities element (neighbor reports) but no
+    // beacon report bits. It can't answer a Beacon Metrics Query.
+    EXPECT_EQ(beacon_report_support(false, true, false, false), eSupport::NO);
+}
+
+TEST(beacon_report_support, active_or_passive_beacon_reports_are_yes)
+{
+    EXPECT_EQ(beacon_report_support(false, true, true, false), eSupport::YES);
+    EXPECT_EQ(beacon_report_support(false, true, false, true), eSupport::YES);
+}
+
+TEST(beacon_report_support, no_radio_measurement_is_no)
+{
+    EXPECT_EQ(beacon_report_support(false, false, false, false), eSupport::NO);
+}
+
+TEST(beacon_report_support, capabilities_not_from_the_frame_are_unknown)
+{
+    EXPECT_EQ(beacon_report_support(true, false, false, false), eSupport::UNKNOWN);
+}

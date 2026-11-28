@@ -39,6 +39,15 @@ const char *to_string(eDecision decision)
     return "?";
 }
 
+eSupport beacon_report_support(bool rrm_unknown, bool rrm, bool beacon_active,
+                               bool beacon_passive)
+{
+    if (rrm_unknown) {
+        return eSupport::UNKNOWN;
+    }
+    return rrm && (beacon_active || beacon_passive) ? eSupport::YES : eSupport::NO;
+}
+
 eDecision decide(const sStation &station)
 {
     if (station.backhaul_sta) {

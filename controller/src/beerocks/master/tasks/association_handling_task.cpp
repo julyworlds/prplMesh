@@ -503,5 +503,7 @@ void association_handling_task::record_11k_probe_result(bool supported)
     if (station && station->capabilities &&
         station->capabilities->rrm_supported == beerocks::message::STA_CAPS_RRM_UNKNOWN) {
         station->capabilities->rrm_supported = supported ? 1 : 0;
+        // The probe is a beacon request: answering it means beacon reports.
+        station->capabilities->beacon_report_active = supported ? 1 : 0;
     }
 }

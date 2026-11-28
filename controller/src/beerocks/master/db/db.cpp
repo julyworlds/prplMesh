@@ -3121,7 +3121,9 @@ son::roaming::eSupport db::sta_beacon_report_support(Station &station)
     using son::roaming::eSupport;
     auto caps = station.capabilities;
     if (caps && caps->valid && caps->rrm_supported != beerocks::message::STA_CAPS_RRM_UNKNOWN) {
-        return caps->rrm_supported ? eSupport::YES : eSupport::NO;
+        return son::roaming::beacon_report_support(false, caps->rrm_supported,
+                                                   caps->beacon_report_active,
+                                                   caps->beacon_report_passive);
     }
     auto known = m_known_sta_caps.find(station.mac);
     return known != m_known_sta_caps.end() ? known->second.beacon_report : eSupport::UNKNOWN;
@@ -3152,7 +3154,8 @@ void db::remember_sta_caps(Station &station)
     auto known = m_known_sta_caps.find(station.mac);
     sKnownStaCaps now{caps->btm_supported ? eSupport::YES : eSupport::NO, eSupport::UNKNOWN};
     if (caps->rrm_supported != beerocks::message::STA_CAPS_RRM_UNKNOWN) {
-        now.beacon_report = caps->rrm_supported ? eSupport::YES : eSupport::NO;
+        now.beacon_report = son::roaming::beacon_report_support(
+            false, caps->rrm_supported, caps->beacon_report_active, caps->beacon_report_passive);
     } else if (known != m_known_sta_caps.end()) {
         now.beacon_report = known->second.beacon_report;
     }
