@@ -125,7 +125,10 @@ private:
      * no-need-to-steer decisions.
      */
     bool m_steer_try_performed                 = false;
-    static constexpr int STEERING_WAIT_TIME_MS = 25000;
+    // Phones can take more than 25 s to act on a BSS transition request
+    // (a Pixel 8 needed 32 s); counting that as a failure ends up marking
+    // them as not supporting 11v.
+    static constexpr int STEERING_WAIT_TIME_MS = 60000;
 
     enum states {
         STEER = 0,
