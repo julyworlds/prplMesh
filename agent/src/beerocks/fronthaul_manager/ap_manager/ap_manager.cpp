@@ -9,6 +9,8 @@
 #include "ap_manager.h"
 
 #include <bwl/base_wlan_hal_types.h>
+#include <bpl/bpl_cfg.h>
+#include <cstdlib>
 
 #include <bcl/beerocks_qos_utils.h>
 #include <bcl/beerocks_string_utils.h>
@@ -2116,6 +2118,22 @@ void ApManager::handle_cmdu(ieee1905_1::CmduMessageRx &cmdu_rx)
             const auto &radio_vaps              = ap_wlan_hal->get_radio_info().available_vaps;
             response->number_of_bss_available() = radio_vaps.size();
             send_cmdu(cmdu_tx);
+
+            // An OpenWrt extender keeps the networks in its wireless
+            // configuration, which hostapd is regenerated from on every WiFi
+            // reload; reload once now if it changed so both agree.
+            std::string device;
+            bool wireless_changed = false;
+            if (!beerocks::bpl::bpl_cfg_persist_wifi_configuration(
+                    ap_wlan_hal->get_iface_name(), bss_info_conf_list, device, wireless_changed)) {
+                LOG(ERROR) << "Failed to keep the networks in the wireless configuration";
+            } else if (wireless_changed) {
+                LOG(INFO) << "Wireless configuration of " << device
+                          << " updated from the controller, reloading WiFi";
+                if (std::system("(sleep 2; /sbin/wifi reload) >/dev/null 2>&1 &") != 0) {
+                    LOG(ERROR) << "Failed to reload WiFi";
+                }
+            }
         } else {
             LOG(ERROR) << "discard new configuration because "
                        << (perform_update ? "configuration is empty" : "radio not enabled");

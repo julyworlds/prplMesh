@@ -951,6 +951,28 @@ bool bpl_cfg_get_hostapd_ctrl_path(const std::string &iface, std::string &hostap
 bool bpl_cfg_get_wireless_settings(std::list<son::wireless_utils::sBssInfoConf> &wireless_settings);
 
 /**
+ * @brief Keep the networks received from the controller in the platform's
+ * wireless configuration (OpenWrt: /etc/config/wireless).
+ *
+ * Only on an agent-only device (management_mode Multi-AP-Agent): on the
+ * controller's device the wireless configuration is the user's. Networks go
+ * to the AP sections of the radio with the same SSID or managed by prplMesh,
+ * new sections are added, unused managed ones disabled.
+ *
+ * @param [in] hostap_iface Main interface of the radio.
+ * @param [in] bss_info_conf_list Networks received for the radio.
+ * @param [out] device Wireless device (radio) section of the interface.
+ * @param [out] changed Whether the configuration changed (a WiFi reload of
+ *              the device is then needed to keep it consistent).
+ * @return true on success (also when nothing had to change or the device
+ *         isn't agent-only), false on error.
+ */
+bool bpl_cfg_persist_wifi_configuration(
+    const std::string &hostap_iface,
+    const std::list<son::wireless_utils::sBssInfoConf> &bss_info_conf_list, std::string &device,
+    bool &changed);
+
+/**
  * @brief Reads wireless network configuration for the given interface.
  *
  * @param [in] iface Interface name.
