@@ -1773,6 +1773,16 @@ public:
      */
     son::roaming::sAgentFeatures &agent_features(const Agent &agent);
 
+    /**
+     * Whether a client answers beacon report requests, learned like the
+     * agent features: a client may refuse one while it is busy (scanning,
+     * roaming), so a single miss doesn't stop asking it.
+     */
+    son::roaming::cLearnedFeature &sta_beacon_reports(const sMacAddr &mac)
+    {
+        return m_sta_beacon_reports[mac];
+    }
+
     bool set_radio_iface_name(const sMacAddr &mac, const std::string &iface_name);
     std::string get_radio_iface_name(const sMacAddr &mac);
 
@@ -3655,6 +3665,7 @@ public:
     std::shared_ptr<Agent::sEthSwitch> get_eth_switch(const sMacAddr &mac);
 
     std::unordered_map<sMacAddr, son::roaming::sAgentFeatures> m_agent_features;
+    std::unordered_map<sMacAddr, son::roaming::cLearnedFeature> m_sta_beacon_reports;
 
     struct sKnownStaCaps {
         son::roaming::eSupport btm;

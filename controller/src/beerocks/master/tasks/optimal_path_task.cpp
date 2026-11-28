@@ -170,7 +170,9 @@ void optimal_path_task::work()
                           database.agent_features(*host_agent)
                               .beacon_metrics.usable(std::chrono::steady_clock::now());
             auto measurement = son::roaming::choose_measurement(
-                client_beacon, station->beacon_report_unresponsive, relays, true);
+                client_beacon,
+                !database.sta_beacon_reports(station->mac).usable(std::chrono::steady_clock::now()),
+                relays, true);
             sta_support_11k = measurement == son::roaming::eMeasurement::BEACON_REPORT;
             if (!sta_support_11k && host_agent && !relays) {
                 TASK_LOG(INFO) << "agent " << host_agent->al_mac
@@ -574,6 +576,10 @@ void optimal_path_task::work()
             auto host_agent = database.get_agent_by_radio_uid(tlvf::mac_from_string(current_hostap));
             bool via_other  = host_agent && !host_agent->is_prplmesh;
             auto now        = std::chrono::steady_clock::now();
+            auto &client_reports = database.sta_beacon_reports(station->mac);
+            if (valid_beacon_measurement_report_count > 0) {
+                client_reports.success(now);
+            }
             if (valid_beacon_measurement_report_count > 0 && via_other) {
                 database.agent_features(*host_agent).beacon_metrics.success(now);
             } else if (valid_beacon_measurement_report_count == 0 && via_other &&
@@ -586,10 +592,12 @@ void optimal_path_task::work()
                                << " (supports them): relaying "
                                << son::roaming::to_string(feature.state());
             } else if (valid_beacon_measurement_report_count == 0) {
-                // Not a single report from the station: don't try 11k again
-                // for it, use cross measurements from now on.
-                TASK_LOG(INFO) << sta_mac << " sent no 11k beacon report, not asking again";
-                station->beacon_report_unresponsive = true;
+                // Not a single report from the station: after a few such
+                // evaluations stop asking it (tried again later).
+                client_reports.failure(now);
+                TASK_LOG(INFO) << sta_mac << " sent no 11k beacon report ("
+                               << client_reports.failures() << " in a row), beacon reports "
+                               << son::roaming::to_string(client_reports.state());
             }
         }
 
