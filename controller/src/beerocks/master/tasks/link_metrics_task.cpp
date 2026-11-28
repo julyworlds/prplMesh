@@ -117,7 +117,17 @@ void LinkMetricsTask::work()
         }
         cmdu_tx.addClass<wfa_map::tlvUnassociatedStaLinkMetricsQuery>();
         for (const auto &agent : database.get_all_connected_agents()) {
-            son_actions::send_cmdu_to_agent(agent->al_mac, cmdu_tx, database);
+            // EasyMesh 10.3.2: not to agents that don't advertise support
+            // (AP Capability TLV); a TP-Link extender got one every interval.
+            bool supported = false;
+            for (const auto &radio : agent->radios) {
+                const auto &caps = radio.second->ap_capabilities;
+                supported |= caps.support_unassociated_sta_link_metrics_on_operating_bssid ||
+                             caps.support_unassociated_sta_link_metrics_on_non_operating_bssid;
+            }
+            if (supported) {
+                son_actions::send_cmdu_to_agent(agent->al_mac, cmdu_tx, database);
+            }
         }
 
         last_query_request = std::chrono::steady_clock::now();
