@@ -12,7 +12,9 @@
 #include "base_wlan_hal_nl80211.h"
 #include <bwl/ap_wlan_hal.h>
 
+#include <atomic>
 #include <set>
+#include <thread>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -166,6 +168,10 @@ private:
     std::chrono::steady_clock::time_point m_unassoc_measure_start;
     int m_unassoc_measure_window_size = 0;
     int m_unassoc_measure_delay       = 0;
+    // Measurement of a station of another access point, run in a thread
+    // (it listens on a temporary monitor interface for a few seconds).
+    std::thread m_unassoc_thread;
+    std::atomic<bool> m_unassoc_running{false};
 
     bool m_drop_csa = false;
     std::chrono::steady_clock::time_point m_csa_event_filtering_timestamp;

@@ -1053,6 +1053,13 @@ void optimal_path_task::work()
                     !cand_radio->ap_capabilities.support_unassociated_sta_link_metrics_on_operating_bssid) {
                     continue;
                 }
+                // ... on their own channel: the client's.
+                if (!cand_radio->ap_capabilities
+                         .support_unassociated_sta_link_metrics_on_non_operating_bssid &&
+                    database.get_radio_wifi_channel(cand_radio->radio_uid).get_channel() !=
+                        client_channel) {
+                    continue;
+                }
                 send_rssi_measurement_request(agent->al_mac, sta_mac, client_channel, hostap, id);
                 requested++;
             }
