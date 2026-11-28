@@ -1015,6 +1015,43 @@ void optimal_path_task::work()
             return;
         }
 
+        // A station of an agent that isn't prplMesh: that agent can't run
+        // the prplMesh measurement (it ignores the request), so take the RSSI
+        // at its current AP from the Associated STA Link Metrics and ask the
+        // prplMesh agents among the candidates to measure it directly.
+        auto host_agent = database.get_agent_by_radio_uid(tlvf::mac_from_string(current_hostap));
+        if (host_agent && !host_agent->is_prplmesh) {
+            int8_t current_rssi =
+                station->stats_info ? station->stats_info->rx_rssi : int8_t(beerocks::RSSI_INVALID);
+            if (current_rssi == beerocks::RSSI_INVALID) {
+                TASK_LOG(INFO) << "no RSSI of " << sta_mac << " at " << current_hostap
+                               << " yet, aborting";
+                finish();
+                break;
+            }
+            station->set_cross_rx_rssi(current_hostap, current_rssi, 1);
+
+            int client_channel = database.get_sta_wifi_channel(sta_mac).get_channel();
+            int requested      = 0;
+            for (auto &hostap : hostaps) {
+                auto agent = database.get_agent_by_radio_uid(tlvf::mac_from_string(hostap));
+                if (!agent || !agent->is_prplmesh) {
+                    continue;
+                }
+                send_rssi_measurement_request(agent->al_mac, sta_mac, client_channel, hostap, id);
+                requested++;
+            }
+            TASK_LOG(DEBUG) << sta_mac << " RSSI " << int(current_rssi) << " at " << current_hostap
+                            << ", asked " << requested << " prplMesh AP(s) to measure it";
+            if (!requested) {
+                finish();
+                break;
+            }
+            set_responses_timeout(database.config.optimal_path_rssi_timeout_msec);
+            state = FIND_AND_PICK_HOSTAP_CROSS;
+            break;
+        }
+
         // send req to sta hostap //
         auto agent_mac = database.get_radio_parent_agent(tlvf::mac_from_string(current_hostap));
         auto request   = message_com::create_vs_message<
