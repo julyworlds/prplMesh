@@ -18,6 +18,7 @@
 #include <tlvf/wfa_map/tlvApOperationalBSS.h>
 #include <tlvf/wfa_map/tlvAssociatedClients.h>
 
+#include <string>
 #include <unordered_map>
 
 namespace son {
@@ -77,6 +78,12 @@ private:
     void update_mesh_rcpi_thresholds();
     /** Roaming threshold of a radio (RCPI), 0 if unknown. */
     uint8_t mesh_rcpi_threshold(const Agent &agent, const Agent::sRadio &radio);
+    /** Same for a band of the agent; with_manual false gives the automatic one. */
+    uint8_t mesh_rcpi_threshold(const Agent &agent, bool radio_is_24g, bool with_manual);
+    /** Write the thresholds in use to MESH_THRESHOLDS_FILE (JSON by AL MAC). */
+    void publish_mesh_thresholds();
+    static constexpr const char *MESH_THRESHOLDS_FILE = "/tmp/prplmesh_roaming_thresholds.json";
+    std::string m_published_thresholds;
     /** Smoothed RSSI of the strongest mesh link of each agent. */
     struct sMeshLinkAverage {
         son::roaming::cSmoothedRssi rssi;
