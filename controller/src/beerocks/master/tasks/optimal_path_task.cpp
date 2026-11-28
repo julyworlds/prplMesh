@@ -947,6 +947,7 @@ void optimal_path_task::work()
         }
         hostaps.clear();
         m_std_unassoc_hostaps.clear();
+        m_std_unassoc_asked.clear();
 
         auto sta_bridge = database.get_radio_parent_agent(tlvf::mac_from_string(current_hostap));
         if (!database.settings_client_optimal_path_roaming()) {
@@ -1153,7 +1154,10 @@ void optimal_path_task::work()
                 finish();
                 break;
             }
-            set_responses_timeout(database.config.optimal_path_rssi_timeout_msec);
+            set_responses_timeout(m_std_unassoc_asked.empty()
+                                      ? database.config.optimal_path_rssi_timeout_msec
+                                      : std::max(database.config.optimal_path_rssi_timeout_msec,
+                                                 son::roaming::STANDARD_UNASSOC_TIMEOUT_MS));
             state = FIND_AND_PICK_HOSTAP_CROSS;
             break;
         }
@@ -1851,6 +1855,11 @@ void optimal_path_task::request_candidate_measurement(const std::string &hostap,
 void optimal_path_task::send_std_unassoc_query(const std::string &hostap,
                                                const std::string &client_mac, int channel)
 {
+    // One query per evaluation: the measurement takes seconds on the agent,
+    // and the cross measurement may go round several times.
+    if (!m_std_unassoc_asked.insert(hostap).second) {
+        return;
+    }
     auto agent_mac = database.get_radio_parent_agent(tlvf::mac_from_string(hostap));
     if (!cmdu_tx.create(0, ieee1905_1::eMessageType::UNASSOCIATED_STA_LINK_METRICS_QUERY_MESSAGE)) {
         LOG(ERROR) << "Failed building UNASSOCIATED_STA_LINK_METRICS_QUERY_MESSAGE";
@@ -1880,6 +1889,7 @@ void optimal_path_task::send_std_unassoc_query(const std::string &hostap,
     database.std_unassoc_query_task[tlvf::mac_from_string(client_mac)] = id;
     son_actions::send_cmdu_to_agent(agent_mac, cmdu_tx, database);
     add_pending_mac(hostap, beerocks_message::ACTION_CONTROL_CLIENT_RX_RSSI_MEASUREMENT_RESPONSE);
+    set_responses_timeout(son::roaming::STANDARD_UNASSOC_TIMEOUT_MS);
     TASK_LOG(INFO) << "Unassociated STA Link Metrics Query to " << agent_mac << " for "
                    << client_mac << " on channel " << channel << " op class "
                    << int(query->operating_class_of_channel_list());

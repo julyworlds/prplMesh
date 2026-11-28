@@ -288,6 +288,12 @@ bool standard_unassoc_candidate(bool agent_is_prplmesh, bool advertises_on_chann
  */
 constexpr int8_t STANDARD_UNASSOC_PACKETS = 5;
 
+/**
+ * Wait for an Unassociated STA Link Metrics Response: an RE500X listens 7 s
+ * on its channel and answers after 7-9 s.
+ */
+constexpr int STANDARD_UNASSOC_TIMEOUT_MS = 15000;
+
 /** Steering type of a client steered by disconnecting it (eSteerMethod::DISCONNECT). */
 constexpr const char *STEERING_TYPE_DISCONNECT = " disconnect (no 11v) ";
 constexpr int STEER_MAX_ATTEMPTS = 5;
