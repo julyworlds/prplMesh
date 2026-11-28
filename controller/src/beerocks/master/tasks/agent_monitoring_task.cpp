@@ -346,12 +346,17 @@ bool strongest_mesh_link(db &database, const Agent &agent, int &rssi, beerocks::
     return found;
 }
 
-/** RCPI threshold for the Metric Reporting Policy of a radio, 0 if unknown. */
-uint8_t mesh_rcpi_threshold(db &database, const Agent &agent, const Agent::sRadio &radio)
+} // namespace
+
+uint8_t agent_monitoring_task::mesh_rcpi_threshold(const Agent &agent, const Agent::sRadio &radio)
 {
     son::roaming::sMeshLink link;
     beerocks::eFreqType link_band = beerocks::FREQ_5G;
     link.have_link        = strongest_mesh_link(database, agent, link.link_rssi_dbm, link_band);
+    auto smoothed         = m_mesh_link_rssi.find(agent.al_mac);
+    if (link.have_link && smoothed != m_mesh_link_rssi.end() && smoothed->second.valid()) {
+        link.link_rssi_dbm = smoothed->second.dbm();
+    }
     link.link_is_24g      = link_band == beerocks::FREQ_24G;
     link.radio_is_24g     = radio.get_band() == beerocks::FREQ_24G;
     link.connected_agents = database.get_all_connected_agents().size();
@@ -360,16 +365,19 @@ uint8_t mesh_rcpi_threshold(db &database, const Agent &agent, const Agent::sRadi
     return son::roaming::mesh_threshold_rcpi(link);
 }
 
-} // namespace
-
 void agent_monitoring_task::update_mesh_rcpi_thresholds()
 {
     for (const auto &agent : database.get_all_connected_agents()) {
         if (!agent) {
             continue;
         }
+        int link_rssi;
+        beerocks::eFreqType link_band;
+        if (strongest_mesh_link(database, *agent, link_rssi, link_band)) {
+            m_mesh_link_rssi[agent->al_mac].add(link_rssi);
+        }
         for (const auto &radio : agent->radios) {
-            int wanted  = mesh_rcpi_threshold(database, *agent, *radio.second);
+            int wanted  = mesh_rcpi_threshold(*agent, *radio.second);
             int current = radio.second->metric_reporting_policies.sta_reporting_rcpi_threshold;
             if (!son::roaming::mesh_threshold_update_needed(current, wanted)) {
                 continue;
@@ -980,7 +988,7 @@ bool agent_monitoring_task::send_multi_ap_policy_config_request(const sMacAddr &
 
         // Roaming threshold derived from the mesh links; the configured
         // value only when it can't be derived (no wireless mesh link yet).
-        uint8_t rcpi_threshold = mesh_rcpi_threshold(database, *agent, *radio.second);
+        uint8_t rcpi_threshold = mesh_rcpi_threshold(*agent, *radio.second);
         if (!rcpi_threshold) {
             rcpi_threshold = database.config.sta_reporting_rcpi_threshold;
         }
@@ -1091,7 +1099,7 @@ bool agent_monitoring_task::send_multi_ap_policy_config_request(const sMacAddr &
         auto policy = son::roaming::agent_steering(
             agent->is_prplmesh, database.config.steering_policy,
             database.config.rcpi_steering_threshold, agent_mode, agent_threshold_dbm,
-            mesh_rcpi_threshold(database, *agent, *radio.second));
+            mesh_rcpi_threshold(*agent, *radio.second));
         auto steering_policy = wfa_map::tlvSteeringPolicy::eSteeringPolicy(policy.policy);
         auto rcpi_steering_threshold = policy.rcpi_threshold;
         if (!agent->is_prplmesh) {

@@ -331,3 +331,54 @@ TEST(policy_update, unknown_threshold_is_not_sent)
 {
     EXPECT_FALSE(mesh_threshold_update_needed(dbm_to_rcpi(-47), 0));
 }
+
+// --- Mesh link RSSI smoothing --------------------------------------------
+
+TEST(mesh_link_rssi, first_sample_is_taken_as_is)
+{
+    cSmoothedRssi r;
+    EXPECT_FALSE(r.valid());
+    r.add(-51);
+    EXPECT_TRUE(r.valid());
+    EXPECT_EQ(r.dbm(), -51);
+}
+
+TEST(mesh_link_rssi, jumpy_samples_of_a_steady_link_do_not_resend_the_policy)
+{
+    // Samples seen every 15 s for the extender's backhaul station.
+    const int samples[] = {-51, -45, -51, -51, -45, -51, -45, -45, -51, -51, -45, -51,
+                           -45, -51, -51, -45, -51, -45, -51, -51, -45, -45, -51, -45};
+    cSmoothedRssi r;
+    uint8_t sent = 0;
+    int updates  = 0;
+    int last     = 0; // sample after which the policy was last sent
+    int n        = 0;
+    for (int s : samples) {
+        n++;
+        r.add(s);
+        sMeshLink l;
+        l.have_link        = true;
+        l.link_rssi_dbm    = r.dbm();
+        l.connected_agents = 2;
+        auto wanted        = mesh_threshold_rcpi(l);
+        if (mesh_threshold_update_needed(sent, wanted)) {
+            sent = wanted;
+            updates++;
+            last = n;
+        }
+    }
+    // The first sample, then at most one correction while the average settles.
+    EXPECT_LE(updates, 2);
+    EXPECT_LE(last, 8);
+    EXPECT_NEAR(rcpi_to_dbm(sent), -48 + MESH_ROAMING_MARGIN_DB, 2); // average link + margin
+}
+
+TEST(mesh_link_rssi, a_lasting_change_is_followed)
+{
+    cSmoothedRssi r;
+    r.add(-51);
+    for (int i = 0; i < 12; i++) {
+        r.add(-61);
+    }
+    EXPECT_NEAR(r.dbm(), -61, 1);
+}
