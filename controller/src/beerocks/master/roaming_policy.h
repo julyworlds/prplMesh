@@ -197,6 +197,15 @@ eMeasurement choose_measurement(eSupport client_beacon, bool client_unresponsive
                                 bool host_beacon_usable, bool candidates_can_measure);
 
 /**
+ * Whether a client gives beacon reports, from the probe made when it connects
+ * to a prplMesh agent and from the capabilities in its association request.
+ * The capabilities win when they say yes: the probe is a single request in
+ * one mode and a client may answer only another one (macOS answers table
+ * mode only). A failed probe counts as no when the capabilities are unknown.
+ */
+eSupport client_beacon_support(bool probe_answered, bool probed, eSupport capabilities);
+
+/**
  * Seconds before a client is evaluated again, after evaluations that didn't
  * move it (it stayed, refused, or nothing better was found): 60 s, 180 s,
  * 600 s, and 1800 s after STEER_MAX_ATTEMPTS.

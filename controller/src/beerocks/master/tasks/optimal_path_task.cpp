@@ -153,30 +153,32 @@ void optimal_path_task::work()
         }
         current_hostap_ssid = database.get_bss_ssid(tlvf::mac_from_string(current_hostap_vap));
 
-        sta_support_11k =
-            database.settings_client_11k_roaming() &&
-            (database.get_sta_beacon_measurement_support_level(sta_mac) != BEACON_MEAS_UNSUPPORTED);
-
-        // Stations of other EasyMesh agents are never probed for 11k by the
-        // association handling (it needs a prplMesh agent), so their support
-        // level stays "unsupported". Try 11k (EasyMesh Beacon Metrics Query)
-        // unless their capabilities say they don't support it.
-        if (!sta_support_11k && database.settings_client_11k_roaming()) {
+        sta_support_11k = false;
+        if (database.settings_client_11k_roaming()) {
+            // The standard measurement first: the client's beacon report,
+            // relayed by its agent. The probe made on connection (prplMesh
+            // agents only) or the capabilities of the association request
+            // say whether the client gives them; the agents that ACK the
+            // query and never pass it on are learned.
             auto host_agent = database.get_agent_by_radio_uid(tlvf::mac_from_string(current_hostap));
-            bool known_no =
-                database.sta_beacon_report_support(*station) == son::roaming::eSupport::NO ||
-                station->beacon_report_unresponsive;
-            // ...and while that agent relays them (learned: some ACK the
-            // query and never pass it on).
-            bool relays = host_agent && database.agent_features(*host_agent)
-                                            .beacon_metrics.usable(std::chrono::steady_clock::now());
-            if (host_agent && !host_agent->is_prplmesh && !known_no && relays) {
-                TASK_LOG(DEBUG) << sta_mac << " is on a non-prplMesh agent, trying 11k";
-                sta_support_11k = true;
-            } else if (host_agent && !host_agent->is_prplmesh && !relays) {
+            bool host_is_prplmesh = !host_agent || host_agent->is_prplmesh;
+            auto client_beacon    = son::roaming::client_beacon_support(
+                database.get_sta_beacon_measurement_support_level(sta_mac) !=
+                    BEACON_MEAS_UNSUPPORTED,
+                host_is_prplmesh, database.sta_beacon_report_support(*station));
+            bool relays = host_is_prplmesh ||
+                          database.agent_features(*host_agent)
+                              .beacon_metrics.usable(std::chrono::steady_clock::now());
+            auto measurement = son::roaming::choose_measurement(
+                client_beacon, station->beacon_report_unresponsive, relays, true);
+            sta_support_11k = measurement == son::roaming::eMeasurement::BEACON_REPORT;
+            if (!sta_support_11k && host_agent && !relays) {
                 TASK_LOG(INFO) << "agent " << host_agent->al_mac
                                << " doesn't relay beacon reports, measuring " << sta_mac
                                << " from the other agents";
+            } else if (!sta_support_11k) {
+                TASK_LOG(INFO) << sta_mac << " gives no beacon reports, measuring it from the "
+                               << "other agents";
             }
         }
 

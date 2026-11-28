@@ -144,6 +144,17 @@ eMeasurement choose_measurement(eSupport client_beacon, bool client_unresponsive
     return candidates_can_measure ? eMeasurement::CANDIDATES : eMeasurement::NONE;
 }
 
+eSupport client_beacon_support(bool probe_answered, bool probed, eSupport capabilities)
+{
+    if (probe_answered || capabilities == eSupport::YES) {
+        return eSupport::YES;
+    }
+    if (capabilities == eSupport::UNKNOWN && probed) {
+        return eSupport::NO;
+    }
+    return capabilities;
+}
+
 const char *to_string(eFeatureState state)
 {
     switch (state) {

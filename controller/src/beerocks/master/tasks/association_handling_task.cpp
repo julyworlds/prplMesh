@@ -8,6 +8,7 @@
 
 #include "association_handling_task.h"
 #include "../db/db_algo.h"
+#include "../roaming_policy.h"
 #include "../son_actions.h"
 #include "optimal_path_task.h"
 
@@ -157,6 +158,19 @@ void association_handling_task::work()
         }
         measurement_request->params().measurement_mode =
             beerocks::MEASURE_MODE_ACTIVE; // son::eMeasurementMode11K "passive"/"active"/"table"
+        {
+            // A client offering only table mode (macOS) ignores active
+            // requests: probe it in the mode it answers.
+            auto caps = database.get_sta_current_capabilities(sta_mac);
+            if (caps && caps->valid &&
+                caps->rrm_supported != beerocks::message::STA_CAPS_RRM_UNKNOWN &&
+                son::roaming::beacon_measurement_mode(caps->beacon_report_active,
+                                                      caps->beacon_report_passive,
+                                                      caps->beacon_report_table) ==
+                    son::roaming::BEACON_MODE_TABLE) {
+                measurement_request->params().measurement_mode = beerocks::MEASURE_MODE_TABLE;
+            }
+        }
         measurement_request->params().channel = wifi_channel.get_channel();
         measurement_request->params().op_class =
             database.get_radio_operating_class(tlvf::mac_from_string(radio_mac));
