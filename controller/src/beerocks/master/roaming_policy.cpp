@@ -85,6 +85,18 @@ uint32_t steering_disassoc_timer_ms(bool source_is_prplmesh, uint32_t configured
 
 uint8_t mesh_threshold_rcpi(const sMeshLink &link)
 {
+    int manual = 0;
+    if (link.radio_is_24g) {
+        manual = link.manual_24g_dbm
+                     ? link.manual_24g_dbm
+                     : (link.manual_dbm ? link.manual_dbm + link.band_delta_db : 0);
+    } else {
+        manual = link.manual_dbm;
+    }
+    if (manual) {
+        return dbm_to_rcpi(std::max(-110, std::min(manual, 0)));
+    }
+
     int link_rssi    = link.link_rssi_dbm;
     bool link_is_24g = link.link_is_24g;
     if (!link.have_link) {

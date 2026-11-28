@@ -275,6 +275,21 @@ agent_monitoring_task::agent_monitoring_task(db &database_, ieee1905_1::CmduMess
                                              task_pool &tasks_, const std::string &task_name_)
     : task(task_name_), database(database_), cmdu_tx(cmdu_tx_), tasks(tasks_)
 {
+    // Roaming thresholds set by hand (read once: the service restarts when
+    // the settings change).
+    std::vector<beerocks::bpl::sAgentRoamingThreshold> manual;
+    beerocks::bpl::cfg_get_agent_roaming_thresholds(manual);
+    for (const auto &t : manual) {
+        auto al_mac = tlvf::mac_from_string(t.al_mac);
+        if (al_mac == beerocks::net::network_utils::ZERO_MAC) {
+            LOG(WARNING) << "Ignoring roaming threshold for invalid AL MAC " << t.al_mac;
+            continue;
+        }
+        LOG(INFO) << "Roaming threshold of agent " << al_mac << " set by hand: "
+                  << t.threshold_dbm << " dBm (5/6 GHz), " << t.threshold_24g_dbm
+                  << " dBm (2.4 GHz, 0 = derived)";
+        m_manual_thresholds[al_mac] = {t.threshold_dbm, t.threshold_24g_dbm};
+    }
 }
 
 namespace {
@@ -362,6 +377,11 @@ uint8_t agent_monitoring_task::mesh_rcpi_threshold(const Agent &agent, const Age
     link.connected_agents = database.get_all_connected_agents().size();
     link.configured_rcpi  = database.config.sta_reporting_rcpi_threshold;
     link.band_delta_db    = database.config.roaming_band_pathloss_delta_db;
+    auto manual           = m_manual_thresholds.find(agent.al_mac);
+    if (manual != m_manual_thresholds.end()) {
+        link.manual_dbm     = manual->second.first;
+        link.manual_24g_dbm = manual->second.second;
+    }
     return son::roaming::mesh_threshold_rcpi(link);
 }
 

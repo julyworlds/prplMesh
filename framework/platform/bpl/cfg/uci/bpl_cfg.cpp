@@ -1056,6 +1056,40 @@ bool cfg_get_agent_steering(int &mode, int &threshold_dbm)
     return ok;
 }
 
+bool cfg_get_agent_roaming_thresholds(std::vector<sAgentRoamingThreshold> &thresholds)
+{
+    thresholds.clear();
+    std::unordered_map<std::string, std::string> macs, thr, thr_24g;
+    if (cfg_uci_get_all_options_by_section_type((char *)"prplmesh", (char *)"agent",
+                                                (char *)"al_mac", macs) != RETURN_OK) {
+        return false;
+    }
+    cfg_uci_get_all_options_by_section_type((char *)"prplmesh", (char *)"agent",
+                                            (char *)"roaming_threshold_dbm", thr);
+    cfg_uci_get_all_options_by_section_type((char *)"prplmesh", (char *)"agent",
+                                            (char *)"roaming_threshold_24g_dbm", thr_24g);
+
+    auto dbm_of = [](const std::unordered_map<std::string, std::string> &m,
+                     const std::string &section) {
+        auto it = m.find(section);
+        if (it == m.end()) {
+            return 0;
+        }
+        int dbm = static_cast<int>(beerocks::string_utils::stoi(it->second));
+        return (dbm < 0 && dbm >= -110) ? dbm : 0;
+    };
+    for (const auto &entry : macs) {
+        sAgentRoamingThreshold t;
+        t.al_mac            = entry.second;
+        t.threshold_dbm     = dbm_of(thr, entry.first);
+        t.threshold_24g_dbm = dbm_of(thr_24g, entry.first);
+        if (t.threshold_dbm || t.threshold_24g_dbm) {
+            thresholds.push_back(t);
+        }
+    }
+    return true;
+}
+
 bool cfg_get_rcpi_steering_threshold(unsigned int &rcpi_steering_threshold)
 {
     int retVal = -1;
