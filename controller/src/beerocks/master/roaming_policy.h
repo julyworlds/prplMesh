@@ -45,6 +45,34 @@ constexpr uint8_t BEACON_MODE_TABLE   = 2;
  */
 uint8_t beacon_measurement_mode(bool beacon_active, bool beacon_passive, bool beacon_table);
 
+/** What the controller knows of a station reported in Associated STA Link Metrics. */
+struct sReportedStation {
+    /** The controller knows the station. */
+    bool known = false;
+    /** It is known on the reported BSS. */
+    bool on_reported_bss = false;
+    /** It is connected where the controller has it. */
+    bool connected = false;
+    /** The agent the controller has it on is prplMesh. */
+    bool parent_is_prplmesh = true;
+    /** The reported BSS belongs to the agent that sent the report. */
+    bool reported_by_owner = true;
+    /** That agent is prplMesh. */
+    bool reporter_is_prplmesh = true;
+};
+
+/**
+ * Whether to put a station reported by an agent on the reported BSS.
+ *
+ * Unknown stations are added. Agents that aren't prplMesh (TP-Link) send no
+ * association events, so their report is how the controller learns a client
+ * moved to them: a station still on another BSS where it isn't connected, or
+ * on another such agent, is moved. A prplMesh agent that still has it
+ * connected wins (it reports the departure), so a stale report right after a
+ * move doesn't pull the station back.
+ */
+bool place_reported_station(const sReportedStation &station);
+
 /** Agent-initiated steering policies (Steering Policy TLV). */
 constexpr uint8_t AGENT_STEERING_DISALLOWED = 0;
 constexpr uint8_t AGENT_STEERING_MANDATED   = 1;
