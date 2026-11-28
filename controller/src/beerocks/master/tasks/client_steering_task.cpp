@@ -98,6 +98,16 @@ void client_steering_task::work()
             finish();
             break;
         }
+        // Agents that aren't prplMesh send no association event: the move
+        // is only known from their metrics reports, which place the client
+        // on the target BSS (see handle_tlv_associated_sta_link_metrics).
+        // Check where the latest reports put it.
+        if (!m_steering_success && m_database.get_sta_parent(m_sta_mac) == m_target_bssid &&
+            client->state == beerocks::STATE_CONNECTED) {
+            TASK_LOG(INFO) << "steering of " << m_sta_mac << " to " << m_target_bssid
+                           << " confirmed by the target agent's report";
+            m_steering_success = true;
+        }
         std::shared_ptr<Agent::sRadio> original_radio =
             m_database.get_radio_by_bssid(tlvf::mac_from_string(m_original_bssid));
         if (!original_radio) {
