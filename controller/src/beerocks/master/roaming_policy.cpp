@@ -58,11 +58,12 @@ eDecision decide(const sStation &station)
         break;
     }
 
-    // Measurements of the other access points: 11k from the client, which
-    // only prplMesh agents relay (other agents ignore the Beacon Metrics
-    // Query), or the prplMesh agents measuring the client themselves.
-    bool beacon_report = station.host_is_prplmesh && station.beacon_report != eSupport::NO &&
-                         !station.beacon_report_unresponsive;
+    // Measurements of the other access points: 11k from the client (relayed
+    // by its agent, the EasyMesh Beacon Metrics Query for agents that aren't
+    // prplMesh) until it turns out it never answers, or the prplMesh agents
+    // measuring the client themselves.
+    bool beacon_report =
+        station.beacon_report != eSupport::NO && !station.beacon_report_unresponsive;
     if (!beacon_report && !station.cross_measurement) {
         return eDecision::NO_MEASUREMENT;
     }
@@ -156,6 +157,25 @@ uint8_t mesh_threshold_rcpi(const sMeshLink &link)
     threshold = std::max(MESH_ROAMING_THRESHOLD_MIN_DBM, threshold);
     threshold = std::min(threshold, 0); // RCPI tops out at 0 dBm
     return dbm_to_rcpi(threshold);
+}
+
+uint8_t op_class_20mhz(int channel)
+{
+    if (channel >= 1 && channel <= 13)
+        return 81;
+    if (channel == 14)
+        return 82;
+    if (channel >= 36 && channel <= 48)
+        return 115;
+    if (channel >= 52 && channel <= 64)
+        return 118;
+    if (channel >= 100 && channel <= 144)
+        return 121;
+    if (channel >= 149 && channel <= 161)
+        return 124;
+    if (channel >= 165 && channel <= 177)
+        return 125;
+    return 0;
 }
 
 bool is_mesh_link(bool bss_backhaul, bool station_is_bsta)

@@ -158,12 +158,20 @@ TEST(roaming_extender_client, extender_steering_its_clients_is_left_to_it)
     EXPECT_EQ(decide(s), eDecision::AGENT_STEERS);
 }
 
-TEST(roaming_extender_client, extender_does_not_relay_11k)
+TEST(roaming_extender_client, 11k_through_the_extender_is_tried)
 {
-    // Other agents ignore the Beacon Metrics Query, so 11k support of the
-    // client doesn't help: without a cross measurement there's nothing to
-    // compare, and the client stays where it is.
-    EXPECT_EQ(decide(extender_client()), eDecision::NO_MEASUREMENT);
+    // EasyMesh Beacon Metrics Query: the extender must relay it to a client
+    // that supports 802.11k beacon reports.
+    EXPECT_EQ(decide(extender_client()), eDecision::EVALUATE);
+}
+
+TEST(roaming_extender_client, extender_not_relaying_11k_and_no_cross_measurement)
+{
+    // The client never answered through the extender, and nobody can
+    // measure it: nothing to compare, it stays where it is.
+    auto s                       = extender_client();
+    s.beacon_report_unresponsive = true;
+    EXPECT_EQ(decide(s), eDecision::NO_MEASUREMENT);
 }
 
 TEST(roaming_extender_client, measurable_by_the_router_is_evaluated)
@@ -540,4 +548,27 @@ TEST(roaming_backoff, almost_gives_up_after_the_maximum_attempts)
 {
     EXPECT_EQ(steer_backoff_seconds(STEER_MAX_ATTEMPTS), 1800);
     EXPECT_EQ(steer_backoff_seconds(STEER_MAX_ATTEMPTS + 10), 1800);
+}
+
+// --- Operating class of measurement requests -----------------------------
+
+TEST(op_class, primary_channel_uses_its_20mhz_class)
+{
+    // "class 128, channel 36" (80 MHz class with a primary channel) was
+    // sent in Beacon Metrics Queries: invalid, ignored.
+    EXPECT_EQ(op_class_20mhz(36), 115);
+    EXPECT_EQ(op_class_20mhz(48), 115);
+    EXPECT_EQ(op_class_20mhz(52), 118);
+    EXPECT_EQ(op_class_20mhz(100), 121);
+    EXPECT_EQ(op_class_20mhz(149), 124);
+    EXPECT_EQ(op_class_20mhz(165), 125);
+    EXPECT_EQ(op_class_20mhz(1), 81);
+    EXPECT_EQ(op_class_20mhz(11), 81);
+    EXPECT_EQ(op_class_20mhz(14), 82);
+}
+
+TEST(op_class, unknown_channel)
+{
+    EXPECT_EQ(op_class_20mhz(0), 0);
+    EXPECT_EQ(op_class_20mhz(200), 0);
 }
