@@ -405,12 +405,113 @@ void agent_monitoring_task::update_mesh_rcpi_thresholds()
     }
 }
 
+void agent_monitoring_task::update_neighbor_reports()
+{
+    // 20 MHz global operating class of a primary channel.
+    auto op_class_of = [](int chan) -> uint8_t {
+        if (chan >= 1 && chan <= 13)
+            return 81;
+        if (chan == 14)
+            return 82;
+        if (chan >= 36 && chan <= 48)
+            return 115;
+        if (chan >= 52 && chan <= 64)
+            return 118;
+        if (chan >= 100 && chan <= 144)
+            return 121;
+        if (chan >= 149 && chan <= 165)
+            return 125;
+        return 0;
+    };
+
+    auto agents = database.get_all_connected_agents();
+    for (const auto &local : agents) {
+        if (!local || !local->is_prplmesh) {
+            continue; // only prplMesh agents can be told their neighbors
+        }
+        for (const auto &local_radio : local->radios) {
+            for (const auto &local_bss : local_radio.second->bsses) {
+                const auto &lbss = local_bss.second;
+                if (!lbss || lbss->ssid.empty() || (lbss->backhaul && !lbss->fronthaul) ||
+                    lbss->get_vap_id() < 0) {
+                    continue;
+                }
+                for (const auto &remote : agents) {
+                    if (!remote || remote->al_mac == local->al_mac) {
+                        continue;
+                    }
+                    for (const auto &remote_radio : remote->radios) {
+                        auto wifi_channel =
+                            database.get_radio_wifi_channel(remote_radio.second->radio_uid);
+                        if (wifi_channel.is_empty()) {
+                            continue;
+                        }
+                        uint8_t chan = wifi_channel.get_channel();
+                        for (const auto &remote_bss : remote_radio.second->bsses) {
+                            const auto &rbss = remote_bss.second;
+                            if (!rbss || rbss->ssid != lbss->ssid) {
+                                continue;
+                            }
+                            auto key = tlvf::mac_to_string(lbss->bssid) + " " +
+                                       tlvf::mac_to_string(rbss->bssid);
+                            auto sent = m_neighbor_reports_sent.find(key);
+                            if (sent != m_neighbor_reports_sent.end() && sent->second == chan) {
+                                continue;
+                            }
+
+                            auto request = message_com::create_vs_message<
+                                beerocks_message::cACTION_CONTROL_HOSTAP_SET_NEIGHBOR_11K_REQUEST>(
+                                cmdu_tx);
+                            if (!request) {
+                                LOG(ERROR) << "Failed building SET_NEIGHBOR_11K_REQUEST";
+                                return;
+                            }
+                            auto &params = request->params();
+                            memset(&params, 0, sizeof(params));
+                            params.bssid = rbss->bssid;
+                            string_utils::copy_string(params.ssid, rbss->ssid.c_str(),
+                                                      sizeof(params.ssid));
+                            bool is_5g                  = chan > 14;
+                            params.op_class             = op_class_of(chan);
+                            params.channel              = chan;
+                            params.phy_type             = is_5g ? 9 : 7; // VHT : HT
+                            params.ap_reachabilty       = 3;             // reachable
+                            params.security             = 1;
+                            params.qos                  = 1;
+                            params.radio_measurement    = 1;
+                            params.high_throughput      = 1;
+                            params.very_high_throughput = is_5g ? 1 : 0;
+                            params.vap_id               = lbss->get_vap_id();
+
+                            LOG(INFO) << "11k neighbor " << rbss->bssid << " (" << rbss->ssid
+                                      << ", channel " << int(chan) << ") for " << lbss->bssid;
+                            son_actions::send_cmdu_to_agent(
+                                local->al_mac, cmdu_tx, database,
+                                tlvf::mac_to_string(local_radio.second->radio_uid));
+                            m_neighbor_reports_sent[key] = chan;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 void agent_monitoring_task::work()
 {
     auto now_thr = std::chrono::steady_clock::now();
     if (now_thr >= m_next_rcpi_threshold_update) {
         m_next_rcpi_threshold_update = now_thr + MESH_ROAMING_THRESHOLD_PERIOD;
         update_mesh_rcpi_thresholds();
+    }
+    if (now_thr >= m_next_neighbor_report_update) {
+        m_next_neighbor_report_update = now_thr + std::chrono::seconds(60);
+        // hostapd forgets its neighbor list when it restarts (wifi reload):
+        // send everything again every 10 minutes, changes in between.
+        if (++m_neighbor_report_rounds % 10 == 0) {
+            m_neighbor_reports_sent.clear();
+        }
+        update_neighbor_reports();
     }
 
     if (!m_ap_autoconfig_renew_sent) {
