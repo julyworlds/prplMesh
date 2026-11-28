@@ -1047,6 +1047,12 @@ void optimal_path_task::work()
                 if (!agent || !agent->is_prplmesh) {
                     continue;
                 }
+                // Only radios that can measure stations of other access points.
+                auto cand_radio = agent->radios.get(tlvf::mac_from_string(hostap));
+                if (!cand_radio ||
+                    !cand_radio->ap_capabilities.support_unassociated_sta_link_metrics_on_operating_bssid) {
+                    continue;
+                }
                 send_rssi_measurement_request(agent->al_mac, sta_mac, client_channel, hostap, id);
                 requested++;
             }
