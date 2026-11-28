@@ -558,6 +558,8 @@ static void fill_master_config(son::db::sDbMasterConfig &master_conf,
         master_conf.rcpi_steering_threshold = beerocks::bpl::DEFAULT_RCPI_STEERING_THRESHOLD;
     }
 
+    beerocks::bpl::cfg_get_legacy_client_steering(master_conf.legacy_client_steering);
+
     if (!beerocks::bpl::cfg_get_daisy_chaining_disabled(master_conf.daisy_chaining_disabled)) {
         LOG(DEBUG) << "Failed to read daisy_chaining_disabled, setting to default value: "
                    << beerocks::bpl::DEFAULT_DAISY_CHAINING_DISABLED;

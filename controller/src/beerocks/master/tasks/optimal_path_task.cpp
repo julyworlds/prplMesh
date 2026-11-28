@@ -1662,30 +1662,39 @@ void optimal_path_task::work()
         state                = WAIT_FOR_HANDOVER;
         int steering_task_id = 0;
 
-        // Clients are only ever asked to move (802.11v BSS transition). One
-        // that doesn't support it is left alone: never disconnected or
-        // blocked to force it to another access point, and the request
-        // never carries "disassociation imminent" (hostapd would then
-        // disassociate it when the timer expires).
-        auto caps         = database.get_sta_current_capabilities(sta_mac);
-        bool btm_known_no = caps && caps->valid && !caps->btm_supported;
-        if (!database.get_node_11v_capability(*station) || btm_known_no) {
+        // Clients are asked to move with an 802.11v BSS transition request.
+        // One without 802.11v (or not known to have it, on an agent that
+        // would disconnect it) is left alone, unless legacy_client_steering
+        // allows disconnecting it: then it is blocked on its access point
+        // and disconnected, and reconnects to the chosen one.
+        auto host_agent =
+            database.get_agent_by_radio_uid(tlvf::mac_from_string(current_hostap));
+        bool host_is_prplmesh = !host_agent || host_agent->is_prplmesh;
+        auto method = son::roaming::steer_method(database.sta_btm_support(*station),
+                                                 host_is_prplmesh,
+                                                 database.config.legacy_client_steering);
+        if (method == son::roaming::eSteerMethod::NONE) {
             TASK_LOG(INFO) << "optimal_path_task: " << sta_mac
-                           << " does not support 11v, not steering it to " << chosen_bssid;
+                           << " does not support 11v (or it is unknown), not steering it to "
+                           << chosen_bssid;
             finish();
             break;
         }
 
-        std::string method = " 11v (BTM) ";
+        bool disconnect = method == son::roaming::eSteerMethod::DISCONNECT;
+        std::string steering_type =
+            disconnect ? std::string(son::roaming::STEERING_TYPE_DISCONNECT) : " 11v (BTM) ";
         if (is_force_steer) {
             chosen_method.append(" [forced steering] ");
         }
         chosen_method.append(" [optimal_path_task] ");
-        TASK_LOG(DEBUG) << "optimal_path_task: steering sta " << sta_mac << " from BSSID "
-                        << current_hostap_vap << " to BSSID " << chosen_bssid;
-        bool disassoc_imminent = false;
+        TASK_LOG(INFO) << "optimal_path_task: steering sta " << sta_mac << " from BSSID "
+                       << current_hostap_vap << " to BSSID " << chosen_bssid << " with"
+                       << steering_type;
+        // Without a timer (see client_steering_task): "disassociation
+        // imminent" only matters when disconnecting the client anyway.
         steering_task_id = son_actions::steer_sta(database, cmdu_tx, tasks, sta_mac, chosen_bssid,
-                                                  chosen_method, method, disassoc_imminent);
+                                                  chosen_method, steering_type, disconnect);
 
         wait_for_task_end(steering_task_id, 30000);
 

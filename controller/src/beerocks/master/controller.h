@@ -748,6 +748,16 @@ private:
 
     /** Earliest time each roaming candidate may be evaluated again. */
     std::unordered_map<sMacAddr, std::chrono::steady_clock::time_point> m_roaming_next_check;
+    /** Reports in a row below the threshold of each station. */
+    std::unordered_map<sMacAddr, int> m_roaming_samples_below;
+    /** BSS of each station at its last evaluation, and evaluations in a row that didn't move it. */
+    struct sRoamingAttempts {
+        sMacAddr bssid;
+        int failed = 0;
+    };
+    std::unordered_map<sMacAddr, sRoamingAttempts> m_roaming_attempts;
+    /** Some prplMesh agent other than host_agent can measure stations of other access points. */
+    bool other_agent_can_measure(const std::shared_ptr<Agent> &host_agent);
     periodic_operation_pool operations;
     beerocks::controller_ucc_listener m_controller_ucc_listener;
 

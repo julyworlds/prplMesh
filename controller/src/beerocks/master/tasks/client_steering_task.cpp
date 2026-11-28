@@ -324,7 +324,11 @@ bool client_steering_task::steer_sta()
              */
             // Never block the client on the BSS it is connected to: if it
             // declines the BSS transition request it must be able to stay.
-            if (tlvf::mac_to_string(bss.first) == m_original_bssid) {
+            // Except when steering it by disconnecting it (no 802.11v,
+            // legacy_client_steering): the timed block disconnects it there
+            // and keeps it from reconnecting for a while.
+            if (tlvf::mac_to_string(bss.first) == m_original_bssid &&
+                m_steering_type != son::roaming::STEERING_TYPE_DISCONNECT) {
                 continue;
             }
 

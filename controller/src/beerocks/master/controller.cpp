@@ -197,6 +197,7 @@ Controller::Controller(db &database_,
     LOG_IF(!m_event_loop, FATAL) << "Event loop is a null pointer!";
 
     database.set_controller_ctx(this);
+    database.load_known_sta_caps();
 
     start_mandatory_tasks();
     start_optional_tasks();
@@ -2494,10 +2495,8 @@ bool Controller::handle_tlv_associated_sta_link_metrics(const sMacAddr &src_mac,
         // roaming_policy.
         auto radio = database.get_radio_by_bssid(bssid_info.bssid);
         if (station && radio && rcpi > 0 && rcpi <= beerocks::RCPI_MAX) {
-            static constexpr auto ROAMING_CANDIDATE_COOLDOWN = std::chrono::seconds(60);
             auto now         = std::chrono::steady_clock::now();
             auto sta_mac_str = tlvf::mac_to_string(sta_link_metric->sta_mac());
-            auto caps        = database.get_sta_current_capabilities(sta_mac_str);
             auto host_agent  = database.get_agent_by_radio_uid(radio->radio_uid);
             auto &next_check = m_roaming_next_check[sta_link_metric->sta_mac()];
             auto threshold   = radio->metric_reporting_policies.sta_reporting_rcpi_threshold;
@@ -2511,28 +2510,48 @@ bool Controller::handle_tlv_associated_sta_link_metrics(const sMacAddr &src_mac,
             facts.rssi_dbm            = son::wireless_utils::convert_rssi_from_rcpi(rcpi);
             facts.threshold_dbm =
                 threshold ? son::wireless_utils::convert_rssi_from_rcpi(threshold) : 0;
-            if ((caps && caps->valid && !caps->btm_supported) ||
-                !database.get_node_11v_capability(*station)) {
-                facts.btm = son::roaming::eSupport::NO;
-            } else if (caps && caps->valid) {
-                facts.btm = son::roaming::eSupport::YES;
-            }
-            if (caps && caps->valid) {
-                facts.beacon_report = caps->rrm_supported ? son::roaming::eSupport::YES
-                                                          : son::roaming::eSupport::NO;
-            }
+            database.remember_sta_caps(*station);
+            facts.btm                        = database.sta_btm_support(*station);
+            facts.beacon_report              = database.sta_beacon_report_support(*station);
             facts.beacon_report_unresponsive = station->beacon_report_unresponsive;
-            // The nl80211 agents can't measure stations of other access points.
-            facts.cross_measurement = false;
+            // A client of an agent that isn't prplMesh can be measured by the
+            // prplMesh agents (probe requests it sends while scanning).
+            facts.cross_measurement = !facts.host_is_prplmesh && other_agent_can_measure(host_agent);
+            facts.allow_disconnect  = database.config.legacy_client_steering;
+
+            auto sta_mac = sta_link_metric->sta_mac();
+            auto &below  = m_roaming_samples_below[sta_mac];
+            if (facts.threshold_dbm && facts.rssi_dbm < facts.threshold_dbm) {
+                below++;
+            } else {
+                below = 0;
+                m_roaming_attempts.erase(sta_mac); // recovered: start afresh
+            }
+            facts.samples_below = below;
+
+            // Evaluations that didn't move the client (it stayed, refused,
+            // or nothing better was found) space out the next ones.
+            auto attempts = m_roaming_attempts.find(sta_mac);
+            if (attempts != m_roaming_attempts.end() && attempts->second.bssid != bssid_info.bssid) {
+                m_roaming_attempts.erase(attempts); // it moved
+            }
             facts.cooldown =
                 now < next_check || m_task_pool.is_task_running(station->roaming_task_id);
 
             auto decision = son::roaming::decide(facts);
             if (decision == son::roaming::eDecision::EVALUATE) {
-                next_check = now + ROAMING_CANDIDATE_COOLDOWN;
+                auto &attempt = m_roaming_attempts[sta_mac];
+                if (attempt.bssid == bssid_info.bssid) {
+                    attempt.failed++; // evaluated before on this BSS and still here
+                }
+                attempt.bssid = bssid_info.bssid;
+                next_check    = now + std::chrono::seconds(
+                                       son::roaming::steer_backoff_seconds(attempt.failed));
                 LOG(INFO) << "Roaming candidate " << sta_mac_str << " on " << bssid_info.bssid
                           << ": RSSI " << facts.rssi_dbm << " dBm below threshold "
-                          << facts.threshold_dbm << " dBm, evaluating";
+                          << facts.threshold_dbm << " dBm, evaluating (attempt "
+                          << attempt.failed + 1 << ", next in "
+                          << son::roaming::steer_backoff_seconds(attempt.failed) << " s)";
                 auto new_task = std::make_shared<optimal_path_task>(
                     database, cmdu_tx, m_task_pool, sta_mac_str, 0, "roaming candidate");
                 m_task_pool.add_task(new_task);
@@ -2551,6 +2570,22 @@ bool Controller::handle_tlv_associated_sta_link_metrics(const sMacAddr &src_mac,
         }
     }
     return ret_val;
+}
+
+bool Controller::other_agent_can_measure(const std::shared_ptr<Agent> &host_agent)
+{
+    for (const auto &agent : database.get_all_connected_agents()) {
+        if (!agent || agent == host_agent || !agent->is_prplmesh) {
+            continue;
+        }
+        for (const auto &radio : agent->radios) {
+            if (radio.second &&
+                radio.second->ap_capabilities.support_unassociated_sta_link_metrics_on_operating_bssid) {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 bool Controller::handle_cmdu_1905_available_spectrum_inquiry_message(

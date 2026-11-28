@@ -1358,6 +1358,15 @@ bool cfg_get_rcpi_steering_threshold(unsigned int &rcpi_steering_threshold);
  */
 bool cfg_get_agent_steering(int &mode, int &threshold_dbm);
 
+/**
+ * @brief Whether clients without 802.11v may be moved by disconnecting them.
+ *
+ * They are blocked on their access point and disconnected, so they reconnect
+ * to the one the controller picked ("legacy_client_steering", default off:
+ * such clients are left alone).
+ */
+bool cfg_get_legacy_client_steering(bool &enable);
+
 /** Roaming threshold of an agent set by hand ("agent" sections). */
 struct sAgentRoamingThreshold {
     /** AL MAC of the agent ("al_mac"). */
