@@ -740,6 +740,13 @@ std::shared_ptr<Station> db::add_station(const sMacAddr &al_mac, const sMacAddr 
     } else {
         LOG(DEBUG) << "Setting the BSS of station " << mac << " to " << bss->dm_path;
         set_station_bss(station, bss);
+        // Only backhaul stations of other agents associate to a backhaul-only
+        // BSS, even before that agent's interfaces are known.
+        if (bss->backhaul && !bss->fronthaul && !station->is_bSta()) {
+            LOG(INFO) << "Station " << mac << " on backhaul BSS " << parent_mac
+                      << " is a backhaul station";
+            station->set_bSta(true);
+        }
     }
 
     if (parent_mac == network_utils::ZERO_MAC && config.persistent_db) {
