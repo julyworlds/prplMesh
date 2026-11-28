@@ -177,6 +177,29 @@ TEST(roaming_router_client, suggestion_never_disconnects)
     EXPECT_EQ(decide(s), eDecision::NO_MEASUREMENT);
 }
 
+TEST(roaming_router_client, just_arrived_is_not_evaluated)
+{
+    // A Pixel walked from the extender to the router and roamed by itself:
+    // its average still carries the signal from the way, and it chose the
+    // router with its own scan. Don't push it back right away.
+    auto s           = router_client();
+    s.reports_on_bss = 2;
+    EXPECT_EQ(decide(s), eDecision::SETTLING);
+    s.reports_on_bss = MIN_REPORTS_ON_BSS;
+    EXPECT_EQ(decide(s), eDecision::EVALUATE);
+}
+
+TEST(client_signal, counts_reports_on_the_current_bss)
+{
+    cClientSignal signal;
+    signal.add(-70, -60, "a");
+    signal.add(-70, -60, "a");
+    EXPECT_EQ(signal.reports_on_bss(), 2);
+    signal.add(-50, -60, "b"); // roamed
+    EXPECT_EQ(signal.reports_on_bss(), 1);
+    EXPECT_EQ(signal.reports_below(), 0);
+}
+
 // --- Suggestions -------------------------------------------------------------
 
 TEST(suggestions, waits_grow_after_each_declined_one)

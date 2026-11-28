@@ -29,6 +29,8 @@ const char *to_string(eDecision decision)
         return "11v support unknown on an agent that would disconnect it, leaving it alone";
     case eDecision::CONFIRMING:
         return "below the threshold once, waiting for another report";
+    case eDecision::SETTLING:
+        return "just arrived at its access point, waiting before evaluating it";
     case eDecision::AGENT_CANNOT_STEER:
         return "its agent doesn't send BSS transition requests and disconnecting is off";
     case eDecision::NO_MEASUREMENT:
@@ -123,6 +125,9 @@ eDecision decide(const sStation &station)
     }
     if (station.samples_below < MIN_SAMPLES_BELOW) {
         return eDecision::CONFIRMING;
+    }
+    if (station.reports_on_bss < MIN_REPORTS_ON_BSS) {
+        return eDecision::SETTLING;
     }
     if (station.cooldown) {
         return eDecision::COOLDOWN;
