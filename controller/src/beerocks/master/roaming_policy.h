@@ -23,6 +23,15 @@ namespace roaming {
 /** Whether a station supports a feature: known from its capabilities or not. */
 enum class eSupport : uint8_t { UNKNOWN, YES, NO };
 
+/**
+ * 802.11k beacon report support from the RM Enabled Capabilities of the
+ * association frame. A station may have the element (neighbor reports, link
+ * measurements...) without beacon reports: only the beacon report bits
+ * count. rrm_unknown when the capabilities didn't come from the frame.
+ */
+eSupport beacon_report_support(bool rrm_unknown, bool rrm, bool beacon_active,
+                               bool beacon_passive);
+
 /** Agent-initiated steering policies (Steering Policy TLV). */
 constexpr uint8_t AGENT_STEERING_DISALLOWED = 0;
 constexpr uint8_t AGENT_STEERING_MANDATED   = 1;
