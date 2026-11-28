@@ -31,7 +31,9 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <limits>
 #include <set>
 #include <string>
@@ -365,6 +367,12 @@ bool strongest_mesh_link(db &database, const Agent &agent, int &rssi, beerocks::
 
 uint8_t agent_monitoring_task::mesh_rcpi_threshold(const Agent &agent, const Agent::sRadio &radio)
 {
+    return mesh_rcpi_threshold(agent, radio.get_band() == beerocks::FREQ_24G, true);
+}
+
+uint8_t agent_monitoring_task::mesh_rcpi_threshold(const Agent &agent, bool radio_is_24g,
+                                                   bool with_manual)
+{
     son::roaming::sMeshLink link;
     beerocks::eFreqType link_band = beerocks::FREQ_5G;
     link.have_link        = strongest_mesh_link(database, agent, link.link_rssi_dbm, link_band);
@@ -376,12 +384,12 @@ uint8_t agent_monitoring_task::mesh_rcpi_threshold(const Agent &agent, const Age
         link_band          = smoothed->second.band;
     }
     link.link_is_24g      = link_band == beerocks::FREQ_24G;
-    link.radio_is_24g     = radio.get_band() == beerocks::FREQ_24G;
+    link.radio_is_24g     = radio_is_24g;
     link.connected_agents = database.get_all_connected_agents().size();
     link.configured_rcpi  = database.config.sta_reporting_rcpi_threshold;
     link.band_delta_db    = database.config.roaming_band_pathloss_delta_db;
     auto manual           = m_manual_thresholds.find(agent.al_mac);
-    if (manual != m_manual_thresholds.end()) {
+    if (with_manual && manual != m_manual_thresholds.end()) {
         link.manual_dbm     = manual->second.first;
         link.manual_24g_dbm = manual->second.second;
     }
@@ -416,6 +424,45 @@ void agent_monitoring_task::update_mesh_rcpi_thresholds()
             }
             break; // the policy covers all radios of the agent
         }
+    }
+    publish_mesh_thresholds();
+}
+
+void agent_monitoring_task::publish_mesh_thresholds()
+{
+    // Thresholds in use, for the web interface: the automatic one is shown
+    // as the default of the per agent setting.
+    std::string json = "{";
+    for (const auto &agent : database.get_all_connected_agents()) {
+        if (!agent) {
+            continue;
+        }
+        auto dbm = [](uint8_t rcpi) {
+            return rcpi ? std::to_string(son::roaming::rcpi_to_dbm(rcpi)) : std::string("null");
+        };
+        if (json.size() > 1) {
+            json += ",";
+        }
+        json += "\"" + tlvf::mac_to_string(agent->al_mac) + "\":{" +
+                "\"auto_dbm\":" + dbm(mesh_rcpi_threshold(*agent, false, false)) +
+                ",\"auto_24g_dbm\":" + dbm(mesh_rcpi_threshold(*agent, true, false)) +
+                ",\"dbm\":" + dbm(mesh_rcpi_threshold(*agent, false, true)) +
+                ",\"24g_dbm\":" + dbm(mesh_rcpi_threshold(*agent, true, true)) + "}";
+    }
+    json += "}\n";
+    if (json == m_published_thresholds) {
+        return;
+    }
+    const std::string tmp = std::string(MESH_THRESHOLDS_FILE) + ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::trunc);
+        if (!out) {
+            return;
+        }
+        out << json;
+    }
+    if (std::rename(tmp.c_str(), MESH_THRESHOLDS_FILE) == 0) {
+        m_published_thresholds = json;
     }
 }
 
