@@ -2528,7 +2528,7 @@ bool Controller::handle_tlv_associated_sta_link_metrics(const sMacAddr &src_mac,
             database.remember_sta_caps(*station);
             facts.btm                        = database.sta_btm_support(*station);
             facts.beacon_report              = database.sta_beacon_report_support(*station);
-            facts.beacon_report_unresponsive = station->beacon_report_unresponsive;
+            facts.beacon_report_unresponsive = !database.sta_beacon_reports(station->mac).usable(now);
             // A client can be measured by the other prplMesh agents (probe
             // requests it sends while scanning, or its frames on their channel).
             facts.cross_measurement = other_agent_can_measure(host_agent);

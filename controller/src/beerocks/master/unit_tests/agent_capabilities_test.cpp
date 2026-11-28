@@ -165,6 +165,34 @@ TEST(choose_measurement, table_only_client_on_a_prplmesh_agent)
     EXPECT_EQ(choose_measurement(support, false, true, false), eMeasurement::BEACON_REPORT);
 }
 
+TEST(client_beacon_reports, one_refusal_does_not_stop_asking)
+{
+    // A Pixel refuses a beacon request while it roams (report mode
+    // "refused"): it has answered before, so it keeps being asked.
+    auto t0 = clk::now();
+    cLearnedFeature reports;
+    reports.success(t0);
+    reports.failure(t0);
+    EXPECT_TRUE(reports.usable(t0));
+    reports.failure(t0);
+    reports.failure(t0);
+    EXPECT_TRUE(reports.usable(t0));
+    reports.failure(t0);
+    EXPECT_FALSE(reports.usable(t0));
+}
+
+TEST(client_beacon_reports, client_that_never_answers_stops_after_two)
+{
+    // macOS: empty table reports every time.
+    auto t0 = clk::now();
+    cLearnedFeature reports;
+    reports.failure(t0);
+    EXPECT_TRUE(reports.usable(t0));
+    reports.failure(t0);
+    EXPECT_FALSE(reports.usable(t0));
+    EXPECT_TRUE(reports.usable(t0 + std::chrono::hours(6)));
+}
+
 // --- Choosing how to steer -----------------------------------------------
 
 TEST(choose_steering, btm_through_an_agent_that_sends_it)
