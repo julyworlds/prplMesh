@@ -628,3 +628,73 @@ TEST(beacon_measurement_mode, modes_match_the_controller_values)
     EXPECT_EQ(BEACON_MODE_ACTIVE, 1);
     EXPECT_EQ(BEACON_MODE_TABLE, 2);
 }
+
+// --- Stations reported by agents (Associated STA Link Metrics) ----------
+
+namespace {
+/** The Pixel reported by the TP-Link while the controller has it elsewhere. */
+sReportedStation reported_by_extender()
+{
+    sReportedStation s;
+    s.known                = true;
+    s.on_reported_bss      = false;
+    s.connected            = false; // the router reported its disconnection
+    s.parent_is_prplmesh   = true;  // last seen on the router
+    s.reported_by_owner    = true;
+    s.reporter_is_prplmesh = false; // TP-Link: no association events
+    return s;
+}
+} // namespace
+
+TEST(reported_station, unknown_station_is_added)
+{
+    sReportedStation s;
+    s.known = false;
+    EXPECT_TRUE(place_reported_station(s));
+}
+
+TEST(reported_station, moved_to_the_extender_is_followed)
+{
+    // Seen: the Pixel left the router for the TP-Link, the controller kept
+    // it on the router and ignored the TP-Link's metrics.
+    EXPECT_TRUE(place_reported_station(reported_by_extender()));
+}
+
+TEST(reported_station, still_connected_on_a_prplmesh_agent_stays)
+{
+    // Just moved back to the router: a last report from the TP-Link must not
+    // pull it back (the router sent its association event).
+    auto s      = reported_by_extender();
+    s.connected = true;
+    EXPECT_FALSE(place_reported_station(s));
+}
+
+TEST(reported_station, between_two_other_agents_the_report_is_followed)
+{
+    // From one TP-Link to another: neither sends association events.
+    auto s               = reported_by_extender();
+    s.connected          = true;
+    s.parent_is_prplmesh = false;
+    EXPECT_TRUE(place_reported_station(s));
+}
+
+TEST(reported_station, prplmesh_agents_report_moves_with_events)
+{
+    auto s                 = reported_by_extender();
+    s.reporter_is_prplmesh = true;
+    EXPECT_FALSE(place_reported_station(s));
+}
+
+TEST(reported_station, already_on_the_reported_bss)
+{
+    auto s            = reported_by_extender();
+    s.on_reported_bss = true;
+    EXPECT_FALSE(place_reported_station(s));
+}
+
+TEST(reported_station, report_about_another_agents_bss_is_ignored)
+{
+    auto s              = reported_by_extender();
+    s.reported_by_owner = false;
+    EXPECT_FALSE(place_reported_station(s));
+}

@@ -2445,17 +2445,32 @@ bool Controller::handle_tlv_associated_sta_link_metrics(const sMacAddr &src_mac,
 
         auto bssid_info = std::get<1>(response_list);
 
-        // A station the agent reports but the controller doesn't know (its
-        // association event was missed, or it was dropped while moving between
-        // agents): add it on the reported BSS, as for an Associated Clients
-        // TLV entry.
-        if (!database.get_station(sta_link_metric->sta_mac())) {
-            auto reported_radio = database.get_radio_by_bssid(bssid_info.bssid);
-            auto reporting      = database.get_agent_by_bssid(bssid_info.bssid);
-            if (reported_radio && reporting && reporting->al_mac == src_mac) {
+        // A station the agent reports but the controller doesn't know, or
+        // knows on another BSS where it is no longer connected (its
+        // association event was missed: agents that aren't prplMesh, such
+        // as a TP-Link extender, don't send them): put it on the reported
+        // BSS, as for an Associated Clients TLV entry. A prplMesh parent
+        // that still has it connected wins: it reports its departure.
+        auto known     = database.get_station(sta_link_metric->sta_mac());
+        auto sta_mac_s = tlvf::mac_to_string(sta_link_metric->sta_mac());
+        auto reported_radio = database.get_radio_by_bssid(bssid_info.bssid);
+        auto reporting      = database.get_agent_by_bssid(bssid_info.bssid);
+        son::roaming::sReportedStation placement;
+        placement.known             = !!known;
+        placement.reported_by_owner = reported_radio && reporting && reporting->al_mac == src_mac;
+        placement.reporter_is_prplmesh = !reporting || reporting->is_prplmesh;
+        if (known) {
+            auto parent             = database.get_sta_parent(sta_mac_s);
+            auto parent_agent       = database.get_agent_by_bssid(tlvf::mac_from_string(parent));
+            placement.on_reported_bss    = parent == tlvf::mac_to_string(bssid_info.bssid);
+            placement.connected          = known->state == beerocks::STATE_CONNECTED;
+            placement.parent_is_prplmesh = parent_agent && parent_agent->is_prplmesh;
+        }
+        if (son::roaming::place_reported_station(placement)) {
+            {
                 const auto &mac = sta_link_metric->sta_mac();
-                LOG(INFO) << "Adding station " << mac << " reported by " << src_mac << " on "
-                          << bssid_info.bssid;
+                LOG(INFO) << (known ? "Moving station " : "Adding station ") << mac
+                          << " reported by " << src_mac << " on " << bssid_info.bssid;
                 if (database.add_station(src_mac, mac, bssid_info.bssid)) {
                     database.set_sta_wifi_channel(
                         mac, database.get_radio_wifi_channel(reported_radio->radio_uid));

@@ -60,6 +60,20 @@ uint8_t beacon_measurement_mode(bool beacon_active, bool beacon_passive, bool be
     return BEACON_MODE_ACTIVE;
 }
 
+bool place_reported_station(const sReportedStation &station)
+{
+    if (!station.reported_by_owner) {
+        return false;
+    }
+    if (!station.known) {
+        return true;
+    }
+    if (station.on_reported_bss || station.reporter_is_prplmesh) {
+        return false;
+    }
+    return !station.connected || !station.parent_is_prplmesh;
+}
+
 eDecision decide(const sStation &station)
 {
     if (station.backhaul_sta) {
