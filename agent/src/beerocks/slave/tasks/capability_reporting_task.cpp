@@ -574,13 +574,20 @@ bool CapabilityReportingTask::prepare_ap_capability_message(bool early)
     auto db = AgentDB::get();
 
     /**
-     * TODO : These looks like a vendor specific params, where to read them from ?
-     * For now, lets  enable all of them to be able to develop/test the unassociated stations stats feature
+     * Only advertise what this agent actually does: it doesn't implement
+     * agent-initiated RCPI-based steering, and the nl80211 BWL has no
+     * unassociated STA RSSI measurement (stubs), so a controller relying on
+     * these would wait for measurements that never come.
      */
-    ap_capability_tlv->value().support_agent_initiated_rcpi_based_steering                  = true;
+    ap_capability_tlv->value().support_agent_initiated_rcpi_based_steering = false;
+#ifdef BWL_TYPE_NL80211
+    ap_capability_tlv->value().support_unassociated_sta_link_metrics_on_non_operating_bssid = false;
+    ap_capability_tlv->value().support_unassociated_sta_link_metrics_on_operating_bssid     = false;
+#else
     ap_capability_tlv->value().support_unassociated_sta_link_metrics_on_non_operating_bssid = true;
     ap_capability_tlv->value().support_unassociated_sta_link_metrics_on_operating_bssid     = true;
-    ap_capability_tlv->value().support_agent_backhaul_sta_reconfiguration                   = true;
+#endif
+    ap_capability_tlv->value().support_agent_backhaul_sta_reconfiguration = true;
 
     /**
      * 1. The tlvs created in the loop are created per radio and are
