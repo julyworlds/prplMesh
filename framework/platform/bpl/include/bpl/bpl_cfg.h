@@ -1340,6 +1340,19 @@ bool cfg_get_channel_utilization_threshold(unsigned int &channel_utilization_thr
 bool cfg_get_rcpi_steering_threshold(unsigned int &rcpi_steering_threshold);
 
 /**
+ * @brief Agent-initiated steering for agents that are not prplMesh.
+ *
+ * @param [out] mode Steering policy (0 disallowed, 1 RCPI-based mandated,
+ *              2 RCPI-based allowed), "agent_steering", default 2.
+ * @param [out] threshold_dbm RSSI threshold in dBm, 0 to use the roaming
+ *              threshold derived from the mesh links,
+ *              "agent_steering_threshold_dbm", default 0.
+ *
+ * @return True on success, otherwise false (defaults are set anyway).
+ */
+bool cfg_get_agent_steering(int &mode, int &threshold_dbm);
+
+/**
  * @brief Reads enable flag setting for checking connectivity to the Controller from agent
  *
  * If this flag is set to true,
