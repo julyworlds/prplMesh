@@ -138,6 +138,13 @@ eDecision decide(const sStation &station)
     return eDecision::EVALUATE;
 }
 
+bool standard_unassoc_candidate(bool agent_is_prplmesh, bool advertises_on_channel,
+                                int radio_channel, int client_channel, bool learned_usable)
+{
+    return !agent_is_prplmesh && advertises_on_channel && radio_channel > 0 &&
+           radio_channel == client_channel && learned_usable;
+}
+
 int suggestion_wait_minutes(int declined)
 {
     if (declined <= 0) {

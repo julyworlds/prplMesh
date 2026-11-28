@@ -1783,6 +1783,19 @@ public:
         return m_sta_beacon_reports[mac];
     }
 
+    /**
+     * Whether a radio of an agent that isn't prplMesh measures stations of
+     * other access points (Unassociated STA Link Metrics), learned per radio:
+     * an RE500X answers them on 2.4 GHz and empty on 5 GHz.
+     */
+    son::roaming::cLearnedFeature &radio_unassoc_metrics(const sMacAddr &radio_uid)
+    {
+        return m_radio_unassoc_metrics[radio_uid];
+    }
+
+    /** Roaming evaluation waiting for an Unassociated STA Link Metrics Response, per station. */
+    std::unordered_map<sMacAddr, int> std_unassoc_query_task;
+
     bool set_radio_iface_name(const sMacAddr &mac, const std::string &iface_name);
     std::string get_radio_iface_name(const sMacAddr &mac);
 
@@ -3666,6 +3679,7 @@ public:
 
     std::unordered_map<sMacAddr, son::roaming::sAgentFeatures> m_agent_features;
     std::unordered_map<sMacAddr, son::roaming::cLearnedFeature> m_sta_beacon_reports;
+    std::unordered_map<sMacAddr, son::roaming::cLearnedFeature> m_radio_unassoc_metrics;
 
     struct sKnownStaCaps {
         son::roaming::eSupport btm;

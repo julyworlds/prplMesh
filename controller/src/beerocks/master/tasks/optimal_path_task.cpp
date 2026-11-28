@@ -19,6 +19,8 @@
 
 #include <cmath>
 
+#include <tlvf/wfa_map/tlvUnassociatedStaLinkMetricsQuery.h>
+
 using namespace beerocks;
 using namespace net;
 using namespace son;
@@ -944,6 +946,7 @@ void optimal_path_task::work()
             return;
         }
         hostaps.clear();
+        m_std_unassoc_hostaps.clear();
 
         auto sta_bridge = database.get_radio_parent_agent(tlvf::mac_from_string(current_hostap));
         if (!database.settings_client_optimal_path_roaming()) {
@@ -983,6 +986,33 @@ void optimal_path_task::work()
             bool found_band_match = false;
 
             if (sta_bridge == agent->al_mac) {
+                continue;
+            }
+
+            // Agents that aren't prplMesh: the standard Unassociated STA
+            // Link Metrics Query, from a radio on the client's channel.
+            if (!agent->is_prplmesh) {
+                auto now = std::chrono::steady_clock::now();
+                for (const auto &radio_map_element : agent->radios) {
+                    auto radio = radio_map_element.second;
+                    if (!radio) {
+                        continue;
+                    }
+                    int radio_channel = database.get_radio_wifi_channel(radio->radio_uid).get_channel();
+                    if (son::roaming::standard_unassoc_candidate(
+                            false,
+                            radio->ap_capabilities
+                                .support_unassociated_sta_link_metrics_on_operating_bssid,
+                            radio_channel, sta_channel,
+                            database.radio_unassoc_metrics(radio->radio_uid).usable(now))) {
+                        auto hostap = tlvf::mac_to_string(radio->radio_uid);
+                        TASK_LOG(INFO) << "measuring " << sta_mac << " from " << hostap
+                                       << " (Unassociated STA Link Metrics)";
+                        hostaps.insert(hostap);
+                        m_std_unassoc_hostaps.insert(hostap);
+                        break;
+                    }
+                }
                 continue;
             }
 
@@ -1099,6 +1129,11 @@ void optimal_path_task::work()
             int client_channel = database.get_sta_wifi_channel(sta_mac).get_channel();
             int requested      = 0;
             for (auto &hostap : hostaps) {
+                if (m_std_unassoc_hostaps.count(hostap)) {
+                    send_std_unassoc_query(hostap, sta_mac, client_channel);
+                    requested++;
+                    continue;
+                }
                 auto agent = database.get_agent_by_radio_uid(tlvf::mac_from_string(hostap));
                 if (!agent || !agent->is_prplmesh) {
                     continue;
@@ -1802,6 +1837,54 @@ bool optimal_path_task::check_if_sta_can_steer_to_ap(const std::string &ap_mac)
     return true;
 }
 
+void optimal_path_task::request_candidate_measurement(const std::string &hostap,
+                                                      const std::string &client_mac, int channel)
+{
+    if (m_std_unassoc_hostaps.count(hostap)) {
+        send_std_unassoc_query(hostap, client_mac, channel);
+        return;
+    }
+    auto agent_mac = database.get_radio_parent_agent(tlvf::mac_from_string(hostap));
+    send_rssi_measurement_request(agent_mac, client_mac, channel, hostap, id);
+}
+
+void optimal_path_task::send_std_unassoc_query(const std::string &hostap,
+                                               const std::string &client_mac, int channel)
+{
+    auto agent_mac = database.get_radio_parent_agent(tlvf::mac_from_string(hostap));
+    if (!cmdu_tx.create(0, ieee1905_1::eMessageType::UNASSOCIATED_STA_LINK_METRICS_QUERY_MESSAGE)) {
+        LOG(ERROR) << "Failed building UNASSOCIATED_STA_LINK_METRICS_QUERY_MESSAGE";
+        return;
+    }
+    auto query = cmdu_tx.addClass<wfa_map::tlvUnassociatedStaLinkMetricsQuery>();
+    if (!query) {
+        LOG(ERROR) << "addClass tlvUnassociatedStaLinkMetricsQuery failed";
+        return;
+    }
+    auto op_class = son::roaming::op_class_20mhz(channel);
+    query->operating_class_of_channel_list() =
+        op_class ? op_class
+                 : database.get_radio_operating_class(tlvf::mac_from_string(hostap));
+    auto channel_entry = query->create_channel_list();
+    if (!channel_entry) {
+        return;
+    }
+    channel_entry->channel_number() = channel;
+    if (!channel_entry->alloc_sta_list(1)) {
+        return;
+    }
+    std::get<1>(channel_entry->sta_list(0)) = tlvf::mac_from_string(client_mac);
+    if (!query->add_channel_list(channel_entry)) {
+        return;
+    }
+    database.std_unassoc_query_task[tlvf::mac_from_string(client_mac)] = id;
+    son_actions::send_cmdu_to_agent(agent_mac, cmdu_tx, database);
+    add_pending_mac(hostap, beerocks_message::ACTION_CONTROL_CLIENT_RX_RSSI_MEASUREMENT_RESPONSE);
+    TASK_LOG(INFO) << "Unassociated STA Link Metrics Query to " << agent_mac << " for "
+                   << client_mac << " on channel " << channel << " op class "
+                   << int(query->operating_class_of_channel_list());
+}
+
 void optimal_path_task::send_rssi_measurement_request(const sMacAddr &agent_mac,
                                                       const std::string &client_mac, int channel,
                                                       const std::string &hostap, int id)
@@ -1854,6 +1937,14 @@ void optimal_path_task::handle_responses_timeout(
         TASK_LOG(DEBUG) << "response from " << mac << " timed out";
         if (state >= FILL_POTENTIAL_AP_LIST_CROSS && state <= FIND_AND_PICK_HOSTAP_CROSS) {
             hostaps.erase(mac); //hostaps that didn't respond on time won't be considered as active
+            if (m_std_unassoc_hostaps.erase(mac)) {
+                // No measurement of the client (an RE500X answers empty on
+                // 5 GHz): learned per radio, retried later.
+                auto &feature = database.radio_unassoc_metrics(tlvf::mac_from_string(mac));
+                feature.failure(std::chrono::steady_clock::now());
+                TASK_LOG(INFO) << mac << " returned no measurement of " << sta_mac
+                               << ": unassociated metrics " << son::roaming::to_string(feature.state());
+            }
         }
     }
 }
@@ -1898,8 +1989,7 @@ void optimal_path_task::handle_response(std::string mac,
                            << " frequency type: " << client_wifi_channel.get_freq_type());
 
         for (auto &hostap : hostaps) {
-            auto agent_mac = database.get_radio_parent_agent(tlvf::mac_from_string(hostap));
-            send_rssi_measurement_request(agent_mac, client_mac, client_channel, hostap, id);
+            request_candidate_measurement(hostap, client_mac, client_channel);
         }
 
         break;

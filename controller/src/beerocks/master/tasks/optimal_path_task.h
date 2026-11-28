@@ -44,6 +44,12 @@ protected:
 
 private:
     bool check_if_sta_can_steer_to_ap(const std::string &ap);
+    /** Standard Unassociated STA Link Metrics Query to a candidate radio of another agent. */
+    void send_std_unassoc_query(const std::string &hostap, const std::string &client_mac,
+                                int channel);
+    /** The candidate measurement: standard query or prplMesh request. */
+    void request_candidate_measurement(const std::string &hostap, const std::string &client_mac,
+                                       int channel);
     void send_rssi_measurement_request(const sMacAddr &agent_mac, const std::string &client_mac,
                                        int channel, const std::string &hostap, int id);
     bool assert_original_parent();
@@ -119,6 +125,8 @@ private:
 
     //CROSS
     std::set<std::string> hostaps;
+    /** Candidates measured with the standard Unassociated STA Link Metrics Query. */
+    std::set<std::string> m_std_unassoc_hostaps;
     int calculate_measurement_delay_count = 0;
     /** Beacon report mode for this station (son::roaming::BEACON_MODE_*). */
     uint8_t m_beacon_mode = 1;
