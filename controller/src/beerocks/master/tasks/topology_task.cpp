@@ -293,7 +293,22 @@ bool topology_task::handle_topology_response(const sMacAddr &src_mac,
             // station for agents that joined without the prplMesh handshake).
             agent->parent_mac = iface_mac;
             database.set_sta_backhaul_iface_type(iface_mac, beerocks::IFACE_TYPE_WIFI_UNSPECIFIED);
+            // It is the agent's link to the mesh: never handle it as a client
+            // (no 11k requests, no steering).
+            bsta->set_bSta(true);
             break;
+        }
+    }
+
+    // The station of a wireless backhaul may have been (re)created as a
+    // client after the backhaul was found: keep it marked.
+    if (!agent->is_gateway &&
+        agent->backhaul.backhaul_iface_type == beerocks::IFACE_TYPE_WIFI_UNSPECIFIED) {
+        auto bsta = database.get_station(agent->backhaul.backhaul_interface);
+        if (bsta && !bsta->is_bSta()) {
+            LOG(INFO) << "Station " << agent->backhaul.backhaul_interface
+                      << " is the backhaul station of agent " << agent->al_mac;
+            bsta->set_bSta(true);
         }
     }
 
