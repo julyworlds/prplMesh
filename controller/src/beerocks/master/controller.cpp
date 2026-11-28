@@ -2546,6 +2546,7 @@ bool Controller::handle_tlv_associated_sta_link_metrics(const sMacAddr &src_mac,
             signal.add(facts.rssi_dbm, facts.threshold_dbm, tlvf::mac_to_string(bssid_info.bssid));
             facts.rssi_dbm      = signal.dbm(); // decide on the averaged signal
             facts.samples_below = signal.reports_below();
+            facts.reports_on_bss = signal.reports_on_bss();
             if (!signal.reports_below()) {
                 m_roaming_attempts.erase(sta_mac); // recovered: start afresh
             }

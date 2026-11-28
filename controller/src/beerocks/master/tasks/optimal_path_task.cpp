@@ -737,8 +737,8 @@ void optimal_path_task::work()
                     }
                     dl_rssi = wireless_utils::convert_rssi_from_rcpi(dl_rcpi);
 
-                    TASK_LOG(DEBUG) << "bssid " << hostap << " dl_rssi: " << int(dl_rssi)
-                                    << ", dl_snr:" << int(dl_snr);
+                    TASK_LOG(INFO) << sta_mac << " hears " << hostap << " at " << int(dl_rssi)
+                                   << " dBm (beacon report, snr " << int(dl_snr) << ")";
                 } else {
                     int8_t rx_rssi, rx_packets;
                     if (!station->get_cross_rx_rssi(hostap, rx_rssi, rx_packets)) {
@@ -825,8 +825,8 @@ void optimal_path_task::work()
                     }
                     dl_rssi = wireless_utils::convert_rssi_from_rcpi(dl_rcpi);
 
-                    TASK_LOG(DEBUG) << "bssid " << hostap << " dl_rssi: " << int(dl_rssi)
-                                    << ", dl_snr:" << int(dl_snr);
+                    TASK_LOG(INFO) << sta_mac << " hears " << hostap << " at " << int(dl_rssi)
+                                   << " dBm (beacon report, snr " << int(dl_snr) << ")";
                 } else {
                     int8_t rx_rssi, rx_packets;
                     if (!station->get_cross_rx_rssi(hostap, rx_rssi, rx_packets)) {

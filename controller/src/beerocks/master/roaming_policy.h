@@ -89,6 +89,14 @@ constexpr uint8_t AGENT_STEERING_ALLOWED    = 2;
  */
 constexpr int MIN_SAMPLES_BELOW = 2;
 
+/**
+ * Reports on its current BSS before a client is evaluated (about a minute
+ * with 15 s reports): a client that just picked an access point decided
+ * with its own scan, and the first reports still carry the signal from
+ * the way there.
+ */
+constexpr int MIN_REPORTS_ON_BSS = 4;
+
 /** Facts about a station whose uplink signal was reported. */
 struct sStation {
     /** Backhaul station of an extender (its link to the mesh), not a client. */
@@ -116,6 +124,8 @@ struct sStation {
     bool cooldown = false;
     /** Reports in a row below the threshold, this one included. */
     int samples_below = MIN_SAMPLES_BELOW;
+    /** Reports since it arrived at its current BSS, this one included. */
+    int reports_on_bss = MIN_REPORTS_ON_BSS;
     /**
      * Clients without 802.11v may be moved by disconnecting them
      * (legacy_client_steering, off by default).
@@ -150,6 +160,8 @@ enum class eDecision : uint8_t {
     UNKNOWN_11V,
     /** Below the threshold, waiting for another report to confirm it. */
     CONFIRMING,
+    /** Just arrived at its access point (it chose it): not evaluated yet. */
+    SETTLING,
     /**
      * Supports 802.11v but its agent doesn't send BSS transition requests,
      * and disconnecting it isn't allowed.
@@ -403,6 +415,7 @@ public:
             m_bss = bss;
         }
         m_avg.add(dbm);
+        m_reports++;
         if (threshold_dbm && m_avg.dbm() < threshold_dbm) {
             m_below++;
         } else {
@@ -413,10 +426,13 @@ public:
     int dbm() const { return m_avg.dbm(); }
     /** Consecutive reports with the average below the threshold. */
     int reports_below() const { return m_below; }
+    /** Reports since it arrived at this BSS. */
+    int reports_on_bss() const { return m_reports; }
 
 private:
     cSmoothedRssi m_avg{WEIGHT};
-    int m_below = 0;
+    int m_below   = 0;
+    int m_reports = 0;
     std::string m_bss;
 };
 
