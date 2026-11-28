@@ -37,6 +37,10 @@ const char *to_string(eDecision decision)
         return "evaluated recently";
     case eDecision::EVALUATE:
         return "evaluating";
+    case eDecision::SUGGEST:
+        return "nothing can measure it, suggesting another access point (11v)";
+    case eDecision::SUGGESTION_DECLINED:
+        return "declined a suggestion recently, waiting";
     }
     return "?";
 }
@@ -106,9 +110,15 @@ eDecision decide(const sStation &station)
     // by its agent, the EasyMesh Beacon Metrics Query for agents that aren't
     // prplMesh) until it turns out it never answers, or the prplMesh agents
     // measuring the client themselves.
-    if (choose_measurement(station.beacon_report, station.beacon_report_unresponsive,
-                           station.host_beacon_usable,
-                           station.cross_measurement) == eMeasurement::NONE) {
+    bool measurable = choose_measurement(station.beacon_report, station.beacon_report_unresponsive,
+                                         station.host_beacon_usable,
+                                         station.cross_measurement) != eMeasurement::NONE;
+    // Without a measurement, a client known to support 802.11v can still be
+    // told about the other access points: it decides itself.
+    bool can_suggest = station.btm == eSupport::YES &&
+                       steer_method(station.btm, station.host_is_prplmesh, false,
+                                    station.host_btm_usable) == eSteerMethod::BTM;
+    if (!measurable && !can_suggest) {
         return eDecision::NO_MEASUREMENT;
     }
     if (station.samples_below < MIN_SAMPLES_BELOW) {
@@ -117,7 +127,63 @@ eDecision decide(const sStation &station)
     if (station.cooldown) {
         return eDecision::COOLDOWN;
     }
+    if (!measurable) {
+        return station.suggestion_allowed ? eDecision::SUGGEST : eDecision::SUGGESTION_DECLINED;
+    }
     return eDecision::EVALUATE;
+}
+
+int suggestion_wait_minutes(int declined)
+{
+    if (declined <= 0) {
+        return 0;
+    }
+    if (declined >= 4) {
+        return 240;
+    }
+    return 30 << (declined - 1);
+}
+
+bool suggestion_allowed(const sSuggestions &history, int rssi_dbm,
+                        std::chrono::steady_clock::time_point now)
+{
+    if (history.declined <= 0) {
+        return true;
+    }
+    if (rssi_dbm <= history.rssi_dbm - SUGGEST_RSSI_DROP_DB) {
+        return true;
+    }
+    return now - history.last >= std::chrono::minutes(suggestion_wait_minutes(history.declined));
+}
+
+void suggestion_sent(sSuggestions &history, int rssi_dbm, std::chrono::steady_clock::time_point now)
+{
+    history.declined++;
+    history.rssi_dbm = rssi_dbm;
+    history.last     = now;
+    history.next_target++;
+}
+
+int suggestion_target(const std::vector<bool> &same_band, int next_target)
+{
+    std::vector<int> order;
+    for (int pass = 0; pass < 2; pass++) {
+        for (size_t i = 0; i < same_band.size(); i++) {
+            if (same_band[i] == (pass == 0)) {
+                order.push_back(int(i));
+            }
+        }
+    }
+    if (order.empty()) {
+        return -1;
+    }
+    // Rotate among the same-band ones while there are any.
+    int same = 0;
+    for (bool b : same_band) {
+        same += b ? 1 : 0;
+    }
+    int pool = same ? same : int(order.size());
+    return order[(next_target < 0 ? 0 : next_target) % pool];
 }
 
 eSteerMethod steer_method(eSupport btm, bool host_is_prplmesh, bool allow_disconnect,

@@ -120,18 +120,119 @@ TEST(roaming_router_client, without_11v_it_is_left_alone)
     EXPECT_EQ(decide(s), eDecision::NO_11V);
 }
 
-TEST(roaming_router_client, without_11k_and_no_cross_measurement_it_is_left_alone)
+TEST(roaming_router_client, without_11k_and_no_cross_measurement_it_gets_a_suggestion)
 {
     auto s          = router_client();
     s.beacon_report = eSupport::NO;
-    EXPECT_EQ(decide(s), eDecision::NO_MEASUREMENT);
+    s.btm           = eSupport::YES;
+    EXPECT_EQ(decide(s), eDecision::SUGGEST);
 }
 
-TEST(roaming_router_client, unresponsive_to_11k_it_is_left_alone)
+TEST(roaming_router_client, unresponsive_to_11k_it_gets_a_suggestion)
+{
+    // macOS: advertises table mode, answers with empty reports.
+    auto s                       = router_client();
+    s.beacon_report_unresponsive = true;
+    s.btm                        = eSupport::YES;
+    EXPECT_EQ(decide(s), eDecision::SUGGEST);
+}
+
+TEST(roaming_router_client, no_measurement_and_11v_not_known_is_left_alone)
 {
     auto s                       = router_client();
     s.beacon_report_unresponsive = true;
+    s.btm                        = eSupport::UNKNOWN;
     EXPECT_EQ(decide(s), eDecision::NO_MEASUREMENT);
+}
+
+TEST(roaming_router_client, suggestion_needs_confirmation_and_respects_cooldown)
+{
+    auto s                       = router_client();
+    s.beacon_report_unresponsive = true;
+    s.btm                        = eSupport::YES;
+    s.samples_below              = 1;
+    EXPECT_EQ(decide(s), eDecision::CONFIRMING);
+    s.samples_below = MIN_SAMPLES_BELOW;
+    s.cooldown      = true;
+    EXPECT_EQ(decide(s), eDecision::COOLDOWN);
+}
+
+TEST(roaming_router_client, declined_suggestion_waits)
+{
+    auto s                       = router_client();
+    s.beacon_report_unresponsive = true;
+    s.btm                        = eSupport::YES;
+    s.suggestion_allowed         = false;
+    EXPECT_EQ(decide(s), eDecision::SUGGESTION_DECLINED);
+}
+
+TEST(roaming_router_client, suggestion_never_disconnects)
+{
+    // Even with disconnecting allowed, a client that can't be measured is
+    // only ever suggested to move.
+    auto s                       = router_client();
+    s.beacon_report_unresponsive = true;
+    s.btm                        = eSupport::NO;
+    s.allow_disconnect           = true;
+    EXPECT_EQ(decide(s), eDecision::NO_MEASUREMENT);
+}
+
+// --- Suggestions -------------------------------------------------------------
+
+TEST(suggestions, waits_grow_after_each_declined_one)
+{
+    EXPECT_EQ(suggestion_wait_minutes(0), 0);
+    EXPECT_EQ(suggestion_wait_minutes(1), 30);
+    EXPECT_EQ(suggestion_wait_minutes(2), 60);
+    EXPECT_EQ(suggestion_wait_minutes(3), 120);
+    EXPECT_EQ(suggestion_wait_minutes(4), 240);
+    EXPECT_EQ(suggestion_wait_minutes(9), 240);
+}
+
+TEST(suggestions, first_one_is_sent_right_away)
+{
+    sSuggestions h;
+    EXPECT_TRUE(suggestion_allowed(h, -70, std::chrono::steady_clock::now()));
+}
+
+TEST(suggestions, declined_one_is_not_repeated_soon)
+{
+    auto t0 = std::chrono::steady_clock::now();
+    sSuggestions h;
+    suggestion_sent(h, -70, t0);
+    EXPECT_FALSE(suggestion_allowed(h, -70, t0 + std::chrono::minutes(1)));
+    EXPECT_FALSE(suggestion_allowed(h, -72, t0 + std::chrono::minutes(29)));
+    EXPECT_TRUE(suggestion_allowed(h, -70, t0 + std::chrono::minutes(30)));
+    suggestion_sent(h, -70, t0 + std::chrono::minutes(30));
+    EXPECT_FALSE(suggestion_allowed(h, -70, t0 + std::chrono::minutes(89)));
+    EXPECT_TRUE(suggestion_allowed(h, -70, t0 + std::chrono::minutes(90)));
+}
+
+TEST(suggestions, much_worse_signal_allows_another_one)
+{
+    auto t0 = std::chrono::steady_clock::now();
+    sSuggestions h;
+    suggestion_sent(h, -70, t0);
+    EXPECT_FALSE(suggestion_allowed(h, -75, t0 + std::chrono::minutes(2)));
+    EXPECT_TRUE(suggestion_allowed(h, -76, t0 + std::chrono::minutes(2)));
+    // ...once per further drop.
+    suggestion_sent(h, -76, t0 + std::chrono::minutes(2));
+    EXPECT_FALSE(suggestion_allowed(h, -78, t0 + std::chrono::minutes(3)));
+}
+
+TEST(suggestions, same_band_candidates_first_and_rotated)
+{
+    // 0: 2.4 GHz, 1: 5 GHz, 2: 5 GHz
+    std::vector<bool> same_band = {false, true, true};
+    EXPECT_EQ(suggestion_target(same_band, 0), 1);
+    EXPECT_EQ(suggestion_target(same_band, 1), 2);
+    EXPECT_EQ(suggestion_target(same_band, 2), 1);
+}
+
+TEST(suggestions, other_band_when_nothing_else)
+{
+    EXPECT_EQ(suggestion_target({false}, 3), 0);
+    EXPECT_EQ(suggestion_target({}, 0), -1);
 }
 
 TEST(roaming_router_client, without_11k_but_measurable_by_other_agents_is_evaluated)
@@ -170,10 +271,14 @@ TEST(roaming_extender_client, 11k_through_the_extender_is_tried)
 TEST(roaming_extender_client, extender_not_relaying_11k_and_no_cross_measurement)
 {
     // The client never answered through the extender, and nobody can
-    // measure it: nothing to compare, it stays where it is.
+    // measure it: nothing to compare. With 802.11v it is told about the
+    // other access points and decides; without, it stays where it is.
     auto s                       = extender_client();
     s.beacon_report_unresponsive = true;
-    EXPECT_EQ(decide(s), eDecision::NO_MEASUREMENT);
+    s.btm                        = eSupport::YES;
+    EXPECT_EQ(decide(s), eDecision::SUGGEST);
+    s.btm = eSupport::UNKNOWN;
+    EXPECT_EQ(decide(s), eDecision::UNKNOWN_11V);
 }
 
 TEST(roaming_extender_client, measurable_by_the_router_is_evaluated)
