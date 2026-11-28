@@ -716,6 +716,21 @@ std::shared_ptr<Station> db::add_station(const sMacAddr &al_mac, const sMacAddr 
     }
     auto station = m_stations.add(mac);
     auto bss     = get_bss(parent_mac, al_mac);
+
+    // The backhaul station of an extender (one of its own interfaces) is its
+    // link to the mesh, never a client, however it was reported.
+    if (station && !station->is_bSta()) {
+        for (const auto &agent : m_agents) {
+            if (agent.second && agent.second->al_mac != al_mac &&
+                (agent.second->interfaces.find(mac) != agent.second->interfaces.end() ||
+                 agent.second->backhaul.backhaul_interface == mac)) {
+                LOG(INFO) << "Station " << mac << " is the backhaul station of agent "
+                          << agent.second->al_mac;
+                station->set_bSta(true);
+                break;
+            }
+        }
+    }
     LOG(DEBUG) << "Adding Station node "
                << " for AL-MAC " << al_mac << " station mac " << mac
                << " parent mac: " << parent_mac;
