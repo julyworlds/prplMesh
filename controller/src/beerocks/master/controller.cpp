@@ -2503,7 +2503,9 @@ bool Controller::handle_tlv_associated_sta_link_metrics(const sMacAddr &src_mac,
             auto threshold   = radio->metric_reporting_policies.sta_reporting_rcpi_threshold;
 
             son::roaming::sStation facts;
-            facts.backhaul_sta        = station->is_bSta();
+            auto sta_bss              = station->get_bss();
+            facts.backhaul_sta        = station->is_bSta() ||
+                                 (sta_bss && sta_bss->backhaul && !sta_bss->fronthaul);
             facts.host_is_prplmesh    = !host_agent || host_agent->is_prplmesh;
             facts.host_agent_steering = radio->steering_policies.steering_policy;
             facts.rssi_dbm            = son::wireless_utils::convert_rssi_from_rcpi(rcpi);
