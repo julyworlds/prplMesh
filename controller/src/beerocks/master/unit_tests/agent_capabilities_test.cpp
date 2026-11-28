@@ -1,0 +1,215 @@
+/* SPDX-License-Identifier: BSD-2-Clause-Patent
+ *
+ * SPDX-FileCopyrightText: 2026 the prplMesh contributors (see AUTHORS.md)
+ *
+ * This code is subject to the terms of the BSD+Patent license.
+ * See LICENSE file for more details.
+ */
+
+/*
+ * Learning what each agent does, and choosing the standard EasyMesh
+ * mechanisms while they work: a complete agent never gets the fallbacks, an
+ * agent that ACKs but doesn't act (TP-Link RE500X v2) does.
+ */
+
+#include "roaming_policy.h"
+
+#include <gtest/gtest.h>
+
+using namespace son::roaming;
+using clk = cLearnedFeature::clock;
+
+namespace {
+const auto T0 = clk::time_point(std::chrono::hours(100));
+
+sStation extender_client_11kv()
+{
+    sStation s;
+    s.host_is_prplmesh  = false;
+    s.rssi_dbm          = -60;
+    s.threshold_dbm     = -41;
+    s.btm               = eSupport::YES;
+    s.beacon_report     = eSupport::YES;
+    s.cross_measurement = true;
+    return s;
+}
+} // namespace
+
+// --- Learning a feature ---------------------------------------------------
+
+TEST(learned_feature, untried_is_usable)
+{
+    cLearnedFeature f;
+    EXPECT_EQ(f.state(), eFeatureState::UNKNOWN);
+    EXPECT_TRUE(f.usable(T0));
+}
+
+TEST(learned_feature, one_failure_is_not_enough)
+{
+    // The client may have failed, not the agent.
+    cLearnedFeature f;
+    f.failure(T0);
+    EXPECT_EQ(f.state(), eFeatureState::UNKNOWN);
+    EXPECT_TRUE(f.usable(T0));
+}
+
+TEST(learned_feature, repeated_failures_mark_it_broken)
+{
+    cLearnedFeature f;
+    for (int i = 0; i < cLearnedFeature::FAILURES_TO_BROKEN; i++) {
+        f.failure(T0);
+    }
+    EXPECT_EQ(f.state(), eFeatureState::BROKEN);
+    EXPECT_FALSE(f.usable(T0 + std::chrono::minutes(10)));
+}
+
+TEST(learned_feature, a_success_marks_it_working)
+{
+    cLearnedFeature f;
+    f.failure(T0);
+    f.success(T0);
+    EXPECT_EQ(f.state(), eFeatureState::WORKS);
+    EXPECT_EQ(f.failures(), 0);
+}
+
+TEST(learned_feature, a_working_feature_survives_occasional_failures)
+{
+    cLearnedFeature f;
+    f.success(T0);
+    for (int i = 0; i < cLearnedFeature::FAILURES_TO_BROKEN_IF_WORKED - 1; i++) {
+        f.failure(T0);
+    }
+    EXPECT_EQ(f.state(), eFeatureState::WORKS);
+    f.failure(T0);
+    EXPECT_EQ(f.state(), eFeatureState::BROKEN);
+}
+
+TEST(learned_feature, a_broken_feature_is_retried_later)
+{
+    cLearnedFeature f;
+    f.failure(T0);
+    f.failure(T0);
+    auto later = T0 + std::chrono::hours(int(cLearnedFeature::RETRY_AFTER_HOURS));
+    EXPECT_TRUE(f.usable(later));
+    // The retry fails: wait again.
+    f.failure(later);
+    EXPECT_FALSE(f.usable(later + std::chrono::hours(1)));
+    // Or it works now (firmware upgrade).
+    f.success(later + std::chrono::hours(int(cLearnedFeature::RETRY_AFTER_HOURS)));
+    EXPECT_EQ(f.state(), eFeatureState::WORKS);
+}
+
+TEST(learned_feature, prplmesh_agents_are_known_complete)
+{
+    sAgentFeatures a;
+    a.set_known_complete(T0);
+    EXPECT_EQ(a.beacon_metrics.state(), eFeatureState::WORKS);
+    EXPECT_EQ(a.btm_steering.state(), eFeatureState::WORKS);
+    EXPECT_TRUE(a.association_events);
+}
+
+// --- Choosing the measurement --------------------------------------------
+
+TEST(choose_measurement, beacon_report_first)
+{
+    EXPECT_EQ(choose_measurement(eSupport::YES, false, true, true), eMeasurement::BEACON_REPORT);
+    EXPECT_EQ(choose_measurement(eSupport::UNKNOWN, false, true, false),
+              eMeasurement::BEACON_REPORT);
+}
+
+TEST(choose_measurement, candidates_when_the_agent_does_not_relay_11k)
+{
+    EXPECT_EQ(choose_measurement(eSupport::YES, false, false, true), eMeasurement::CANDIDATES);
+}
+
+TEST(choose_measurement, candidates_when_the_client_has_no_11k)
+{
+    EXPECT_EQ(choose_measurement(eSupport::NO, false, true, true), eMeasurement::CANDIDATES);
+    EXPECT_EQ(choose_measurement(eSupport::YES, true, true, true), eMeasurement::CANDIDATES);
+}
+
+TEST(choose_measurement, nothing_left)
+{
+    EXPECT_EQ(choose_measurement(eSupport::YES, false, false, false), eMeasurement::NONE);
+    EXPECT_EQ(choose_measurement(eSupport::NO, false, true, false), eMeasurement::NONE);
+}
+
+// --- Choosing how to steer -----------------------------------------------
+
+TEST(choose_steering, btm_through_an_agent_that_sends_it)
+{
+    EXPECT_EQ(steer_method(eSupport::YES, false, false, true), eSteerMethod::BTM);
+}
+
+TEST(choose_steering, agent_without_btm_cannot_move_it_without_disconnecting)
+{
+    EXPECT_EQ(steer_method(eSupport::YES, false, false, false), eSteerMethod::NONE);
+    EXPECT_EQ(steer_method(eSupport::YES, false, true, false), eSteerMethod::DISCONNECT);
+}
+
+// --- Whole decisions -------------------------------------------------------
+
+TEST(agent_scenario, complete_easymesh_agent_uses_the_standard_way)
+{
+    // An agent that relays 11k and sends BTM: evaluated with 11k, moved
+    // with BTM, never disconnected even with the option on.
+    sAgentFeatures agent;
+    agent.beacon_metrics.success(T0);
+    agent.btm_steering.success(T0);
+    auto s               = extender_client_11kv();
+    s.allow_disconnect   = true;
+    s.host_beacon_usable = agent.beacon_metrics.usable(T0);
+    s.host_btm_usable    = agent.btm_steering.usable(T0);
+    EXPECT_EQ(decide(s), eDecision::EVALUATE);
+    EXPECT_EQ(choose_measurement(s.beacon_report, false, s.host_beacon_usable, true),
+              eMeasurement::BEACON_REPORT);
+    EXPECT_EQ(steer_method(s.btm, false, s.allow_disconnect, s.host_btm_usable),
+              eSteerMethod::BTM);
+}
+
+TEST(agent_scenario, extender_that_acks_but_does_not_act)
+{
+    // RE500X v2: Beacon Metrics Queries and BTM are ACKed and dropped.
+    sAgentFeatures agent;
+    for (int i = 0; i < cLearnedFeature::FAILURES_TO_BROKEN; i++) {
+        agent.beacon_metrics.failure(T0);
+        agent.btm_steering.failure(T0);
+    }
+    auto now             = T0 + std::chrono::minutes(5);
+    auto s               = extender_client_11kv();
+    s.host_beacon_usable = agent.beacon_metrics.usable(now);
+    s.host_btm_usable    = agent.btm_steering.usable(now);
+
+    // Measured by the router (probe requests), not with 11k any more.
+    EXPECT_EQ(choose_measurement(s.beacon_report, false, s.host_beacon_usable, true),
+              eMeasurement::CANDIDATES);
+    // No BTM through it: left alone by default...
+    EXPECT_EQ(decide(s), eDecision::AGENT_CANNOT_STEER);
+    // ...or disconnected when allowed.
+    s.allow_disconnect = true;
+    EXPECT_EQ(decide(s), eDecision::EVALUATE);
+    EXPECT_EQ(steer_method(s.btm, false, true, s.host_btm_usable), eSteerMethod::DISCONNECT);
+}
+
+TEST(agent_scenario, extender_without_any_measurement)
+{
+    // No 11k relay and nobody can measure its client: nothing to compare.
+    auto s               = extender_client_11kv();
+    s.host_beacon_usable = false;
+    s.cross_measurement  = false;
+    EXPECT_EQ(decide(s), eDecision::NO_MEASUREMENT);
+}
+
+TEST(agent_scenario, router_clients_are_unaffected)
+{
+    sAgentFeatures router;
+    router.set_known_complete(T0);
+    sStation s;
+    s.rssi_dbm           = -65;
+    s.threshold_dbm      = -47;
+    s.btm                = eSupport::YES;
+    s.beacon_report      = eSupport::YES;
+    s.host_beacon_usable = router.beacon_metrics.usable(T0);
+    s.host_btm_usable    = router.btm_steering.usable(T0);
+    EXPECT_EQ(decide(s), eDecision::EVALUATE);
+}

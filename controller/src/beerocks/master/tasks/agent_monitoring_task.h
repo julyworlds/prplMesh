@@ -84,6 +84,10 @@ private:
     void publish_mesh_thresholds();
     static constexpr const char *MESH_THRESHOLDS_FILE = "/tmp/prplmesh_roaming_thresholds.json";
     std::string m_published_thresholds;
+    /** Write what each agent was seen doing to AGENT_FEATURES_FILE (JSON by AL MAC). */
+    void publish_agent_features();
+    static constexpr const char *AGENT_FEATURES_FILE = "/tmp/prplmesh_agent_features.json";
+    std::string m_published_features;
     /** Smoothed RSSI of the strongest mesh link of each agent. */
     struct sMeshLinkAverage {
         son::roaming::cSmoothedRssi rssi;

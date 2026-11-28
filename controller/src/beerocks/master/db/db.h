@@ -1767,6 +1767,12 @@ public:
     void load_known_sta_caps();
     void remember_sta_caps(Station &station);
 
+    /**
+     * What an agent was seen doing (see agent_capabilities.h): prplMesh
+     * agents are known complete, others are learned from outcomes.
+     */
+    son::roaming::sAgentFeatures &agent_features(const Agent &agent);
+
     bool set_radio_iface_name(const sMacAddr &mac, const std::string &iface_name);
     std::string get_radio_iface_name(const sMacAddr &mac);
 
@@ -3647,6 +3653,8 @@ public:
                                            const std::string &radio_dm_path);
 
     std::shared_ptr<Agent::sEthSwitch> get_eth_switch(const sMacAddr &mac);
+
+    std::unordered_map<sMacAddr, son::roaming::sAgentFeatures> m_agent_features;
 
     struct sKnownStaCaps {
         son::roaming::eSupport btm;

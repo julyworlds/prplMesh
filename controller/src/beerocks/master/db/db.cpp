@@ -3129,6 +3129,17 @@ son::roaming::eSupport db::sta_beacon_report_support(Station &station)
     return known != m_known_sta_caps.end() ? known->second.beacon_report : eSupport::UNKNOWN;
 }
 
+son::roaming::sAgentFeatures &db::agent_features(const Agent &agent)
+{
+    auto &features = m_agent_features[agent.al_mac];
+    // Whether an agent is prplMesh may only be known after it was first seen.
+    if (agent.is_prplmesh &&
+        features.btm_steering.state() != son::roaming::eFeatureState::WORKS) {
+        features.set_known_complete(std::chrono::steady_clock::now());
+    }
+    return features;
+}
+
 void db::load_known_sta_caps()
 {
     std::ifstream in(KNOWN_STA_CAPS_FILE);

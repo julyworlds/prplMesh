@@ -428,6 +428,62 @@ void agent_monitoring_task::update_mesh_rcpi_thresholds()
     publish_mesh_thresholds();
 }
 
+void agent_monitoring_task::publish_agent_features()
+{
+    // What each agent was seen doing, for the web interface: why a client
+    // of an agent is measured or moved one way or another.
+    auto now         = std::chrono::steady_clock::now();
+    std::string json = "{";
+    for (const auto &agent : database.get_all_connected_agents()) {
+        if (!agent) {
+            continue;
+        }
+        auto &features   = database.agent_features(*agent);
+        bool unassoc     = false;
+        bool self_steers = false;
+        for (const auto &radio : agent->radios) {
+            const auto &caps = radio.second->ap_capabilities;
+            unassoc |= caps.support_unassociated_sta_link_metrics_on_operating_bssid ||
+                       caps.support_unassociated_sta_link_metrics_on_non_operating_bssid;
+            self_steers |= caps.support_agent_initiated_rcpi_based_steering;
+        }
+        const char *events = features.association_events       ? "yes"
+                             : features.clients_without_events ? "no"
+                                                               : "unknown";
+        if (json.size() > 1) {
+            json += ",";
+        }
+        json += "\"" + tlvf::mac_to_string(agent->al_mac) + "\":{" +
+                "\"prplmesh\":" + (agent->is_prplmesh ? "true" : "false") +
+                ",\"beacon_metrics\":\"" +
+                son::roaming::to_string(features.beacon_metrics.state()) + "\"" +
+                ",\"beacon_metrics_in_use\":" +
+                (features.beacon_metrics.usable(now) ? "true" : "false") +
+                ",\"btm_steering\":\"" +
+                son::roaming::to_string(features.btm_steering.state()) + "\"" +
+                ",\"btm_steering_in_use\":" +
+                (features.btm_steering.usable(now) ? "true" : "false") +
+                ",\"association_events\":\"" + events + "\"" +
+                ",\"unassociated_metrics\":" + (unassoc ? "true" : "false") +
+                ",\"agent_initiated_steering\":" + (self_steers ? "true" : "false") + "}";
+    }
+    json += "}\n";
+    if (json == m_published_features) {
+        return;
+    }
+    const std::string tmp = std::string(AGENT_FEATURES_FILE) + ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::trunc);
+        if (!out) {
+            return;
+        }
+        out << json;
+    }
+    if (std::rename(tmp.c_str(), AGENT_FEATURES_FILE) == 0) {
+        m_published_features = json;
+    }
+}
+
 void agent_monitoring_task::publish_mesh_thresholds()
 {
     // Thresholds in use, for the web interface: the automatic one is shown
@@ -450,6 +506,7 @@ void agent_monitoring_task::publish_mesh_thresholds()
                 ",\"24g_dbm\":" + dbm(mesh_rcpi_threshold(*agent, true, true)) + "}";
     }
     json += "}\n";
+    publish_agent_features();
     if (json == m_published_thresholds) {
         return;
     }

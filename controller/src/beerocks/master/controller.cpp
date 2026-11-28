@@ -2533,6 +2533,11 @@ bool Controller::handle_tlv_associated_sta_link_metrics(const sMacAddr &src_mac,
             // prplMesh agents (probe requests it sends while scanning).
             facts.cross_measurement = !facts.host_is_prplmesh && other_agent_can_measure(host_agent);
             facts.allow_disconnect  = database.config.legacy_client_steering;
+            if (host_agent) {
+                auto &features           = database.agent_features(*host_agent);
+                facts.host_beacon_usable = features.beacon_metrics.usable(now);
+                facts.host_btm_usable    = features.btm_steering.usable(now);
+            }
 
             auto sta_mac = sta_link_metric->sta_mac();
             auto &signal = m_roaming_signal[sta_mac];
