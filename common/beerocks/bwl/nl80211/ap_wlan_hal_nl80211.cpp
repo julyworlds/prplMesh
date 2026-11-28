@@ -926,6 +926,49 @@ bool ap_wlan_hal_nl80211::sta_bss_steer(const sBtmRequestParams &params)
     return true;
 }
 
+bool ap_wlan_hal_nl80211::set_neighbor_report(int vap_id, const sMacAddr &bssid,
+                                              const std::string &ssid, uint32_t bssid_info,
+                                              uint8_t op_class, uint8_t channel,
+                                              uint8_t phy_type)
+{
+    auto vap_it = m_radio_info.available_vaps.find(vap_id);
+    if (vap_it == m_radio_info.available_vaps.end() || vap_it->second.bss.empty()) {
+        LOG(ERROR) << "set_neighbor_report: unknown VAP " << vap_id;
+        return false;
+    }
+
+    // Neighbor Report element body: BSSID, BSSID Information (LE),
+    // Operating Class, Channel Number, PHY Type.
+    auto hex = [](const uint8_t *data, size_t len) {
+        static const char digits[] = "0123456789abcdef";
+        std::string out;
+        for (size_t i = 0; i < len; i++) {
+            out += digits[data[i] >> 4];
+            out += digits[data[i] & 0x0f];
+        }
+        return out;
+    };
+    uint8_t nr[13];
+    std::copy_n(bssid.oct, 6, nr);
+    nr[6]  = bssid_info & 0xff;
+    nr[7]  = (bssid_info >> 8) & 0xff;
+    nr[8]  = (bssid_info >> 16) & 0xff;
+    nr[9]  = (bssid_info >> 24) & 0xff;
+    nr[10] = op_class;
+    nr[11] = channel;
+    nr[12] = phy_type;
+
+    std::string cmd = "SET_NEIGHBOR " + tlvf::mac_to_string(bssid) +
+                      " ssid=" + hex(reinterpret_cast<const uint8_t *>(ssid.data()), ssid.size()) +
+                      " nr=" + hex(nr, sizeof(nr));
+    LOG(DEBUG) << "set_neighbor_report on " << vap_it->second.bss << ": " << cmd;
+    if (!wpa_ctrl_send_msg(cmd, vap_it->second.bss)) {
+        LOG(ERROR) << "SET_NEIGHBOR failed on " << vap_it->second.bss;
+        return false;
+    }
+    return true;
+}
+
 bool ap_wlan_hal_nl80211::update_vap_credentials(
     std::list<son::wireless_utils::sBssInfoConf> &bss_info_conf_list,
     const std::string &backhaul_wps_ssid, const std::string &backhaul_wps_passphrase,

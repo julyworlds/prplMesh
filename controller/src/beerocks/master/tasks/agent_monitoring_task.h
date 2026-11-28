@@ -76,6 +76,13 @@ private:
     void update_mesh_rcpi_thresholds();
     std::chrono::steady_clock::time_point m_next_rcpi_threshold_update{};
 
+    /** @brief Give the BSSes of prplMesh agents the other agents' BSSes with the same SSID as 802.11k neighbors. */
+    void update_neighbor_reports();
+    std::chrono::steady_clock::time_point m_next_neighbor_report_update{};
+    /** Neighbor entries already sent ("<local bssid> <neighbor bssid>") and their channel. */
+    std::unordered_map<std::string, uint8_t> m_neighbor_reports_sent;
+    unsigned m_neighbor_report_rounds = 0;
+
     struct sBssStats {
         uint32_t unicast_bytes_sent;
         uint32_t unicast_bytes_received;

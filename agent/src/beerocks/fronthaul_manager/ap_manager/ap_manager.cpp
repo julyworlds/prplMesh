@@ -1600,11 +1600,27 @@ void ApManager::handle_cmdu(ieee1905_1::CmduMessageRx &cmdu_rx)
     }
 
     case beerocks_message::ACTION_APMANAGER_HOSTAP_SET_NEIGHBOR_11K_REQUEST: {
-        LOG(WARNING) << "UNIMPLEMENTED - ACTION_APMANAGER_HOSTAP_SET_NEIGHBOR_11K_REQUEST";
-        // auto request = (message::sACTION_APMANAGER_HOSTAP_SET_NEIGHBOR_11K_REQUEST*)rx_buffer;
-        // if (!ap_man_hal.neighbor_set(request->params)){
-        //     LOG(ERROR) << "Failed to set neighbor!";
-        // }
+        auto request =
+            beerocks_header
+                ->addClass<beerocks_message::cACTION_APMANAGER_HOSTAP_SET_NEIGHBOR_11K_REQUEST>();
+        if (!request) {
+            LOG(ERROR) << "addClass cACTION_APMANAGER_HOSTAP_SET_NEIGHBOR_11K_REQUEST failed";
+            break;
+        }
+        const auto &p       = request->params();
+        uint32_t bssid_info = (p.ap_reachabilty & 0x3) | (p.security ? 0x4 : 0) |
+                              (p.key_scope ? 0x8 : 0) | (p.spectrum_managment ? 0x10 : 0) |
+                              (p.qos ? 0x20 : 0) | (p.apsd ? 0x40 : 0) |
+                              (p.radio_measurement ? 0x80 : 0) | (p.delayed_block_ack ? 0x100 : 0) |
+                              (p.immediate_block_ack ? 0x200 : 0) | (p.roaming_domain ? 0x400 : 0) |
+                              (p.high_throughput ? 0x800 : 0) |
+                              (p.very_high_throughput ? 0x1000 : 0) | (p.ftm ? 0x2000 : 0);
+        std::string ssid(p.ssid, strnlen(p.ssid, beerocks::message::WIFI_SSID_MAX_LENGTH));
+        if (!ap_wlan_hal->set_neighbor_report(p.vap_id, p.bssid, ssid, bssid_info, p.op_class,
+                                              p.channel, p.phy_type)) {
+            LOG(ERROR) << "Failed to set neighbor report " << p.bssid << " on VAP "
+                       << int(p.vap_id);
+        }
         break;
     }
     case beerocks_message::ACTION_APMANAGER_HOSTAP_REMOVE_NEIGHBOR_11K_REQUEST: {

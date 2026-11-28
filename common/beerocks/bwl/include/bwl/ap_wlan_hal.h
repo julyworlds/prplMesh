@@ -256,6 +256,22 @@ public:
     virtual bool sta_bss_steer(const sBtmRequestParams &params) = 0;
 
     /**
+     * @brief Add (or update) an 802.11k neighbor report entry on a VAP, so
+     * clients asking for neighbor reports learn about that BSS.
+     *
+     * @param vap_id VAP to add the neighbor to.
+     * @param bssid, ssid Neighbor BSS.
+     * @param bssid_info BSSID Information field (802.11 9.4.2.36).
+     * @param op_class, channel, phy_type Where and how it operates.
+     */
+    virtual bool set_neighbor_report(int vap_id, const sMacAddr &bssid, const std::string &ssid,
+                                     uint32_t bssid_info, uint8_t op_class, uint8_t channel,
+                                     uint8_t phy_type)
+    {
+        return false;
+    }
+
+    /**
      * @brief Update wifi credentials.
      *
      * @param [in] bss_info_conf_list List of wifi credentials.
