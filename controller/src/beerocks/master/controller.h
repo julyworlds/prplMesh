@@ -756,6 +756,17 @@ private:
         int failed = 0;
     };
     std::unordered_map<sMacAddr, sRoamingAttempts> m_roaming_attempts;
+    /** Suggestions to clients that can't be measured, per client (see roaming_policy.h). */
+    struct sRoamingSuggestions {
+        sMacAddr bssid;
+        son::roaming::sSuggestions history;
+    };
+    std::unordered_map<sMacAddr, sRoamingSuggestions> m_roaming_suggestions;
+    /** Suggest another access point to a client nothing can measure. */
+    void suggest_roaming(Station &station, const sMacAddr &bssid,
+                         const std::shared_ptr<Agent::sRadio> &radio,
+                         const std::shared_ptr<Agent> &host_agent,
+                         sRoamingSuggestions &suggestions, int rssi_dbm, int threshold_dbm);
     /** Some prplMesh agent other than host_agent can measure stations of other access points. */
     bool other_agent_can_measure(const std::shared_ptr<Agent> &host_agent);
     periodic_operation_pool operations;

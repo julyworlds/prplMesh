@@ -224,11 +224,16 @@ TEST(agent_scenario, extender_that_acks_but_does_not_act)
 
 TEST(agent_scenario, extender_without_any_measurement)
 {
-    // No 11k relay and nobody can measure its client: nothing to compare.
+    // No 11k relay and nobody can measure its client: nothing to compare,
+    // the client is told about the other access points while the extender
+    // sends BSS transition requests...
     auto s               = extender_client_11kv();
     s.host_beacon_usable = false;
     s.cross_measurement  = false;
-    EXPECT_EQ(decide(s), eDecision::NO_MEASUREMENT);
+    EXPECT_EQ(decide(s), eDecision::SUGGEST);
+    // ...and left alone once it turns out it doesn't.
+    s.host_btm_usable = false;
+    EXPECT_EQ(decide(s), eDecision::AGENT_CANNOT_STEER);
 }
 
 TEST(agent_scenario, router_clients_are_unaffected)

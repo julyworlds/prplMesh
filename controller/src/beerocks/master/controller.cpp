@@ -2529,9 +2529,9 @@ bool Controller::handle_tlv_associated_sta_link_metrics(const sMacAddr &src_mac,
             facts.btm                        = database.sta_btm_support(*station);
             facts.beacon_report              = database.sta_beacon_report_support(*station);
             facts.beacon_report_unresponsive = station->beacon_report_unresponsive;
-            // A client of an agent that isn't prplMesh can be measured by the
-            // prplMesh agents (probe requests it sends while scanning).
-            facts.cross_measurement = !facts.host_is_prplmesh && other_agent_can_measure(host_agent);
+            // A client can be measured by the other prplMesh agents (probe
+            // requests it sends while scanning, or its frames on their channel).
+            facts.cross_measurement = other_agent_can_measure(host_agent);
             facts.allow_disconnect  = database.config.legacy_client_steering;
             if (host_agent) {
                 auto &features           = database.agent_features(*host_agent);
@@ -2557,6 +2557,14 @@ bool Controller::handle_tlv_associated_sta_link_metrics(const sMacAddr &src_mac,
             facts.cooldown =
                 now < next_check || m_task_pool.is_task_running(station->roaming_task_id);
 
+            auto &suggestions = m_roaming_suggestions[sta_mac];
+            if (suggestions.bssid != bssid_info.bssid) {
+                suggestions = {}; // it moved (or first time): start afresh
+                suggestions.bssid = bssid_info.bssid;
+            }
+            facts.suggestion_allowed =
+                son::roaming::suggestion_allowed(suggestions.history, facts.rssi_dbm, now);
+
             auto decision = son::roaming::decide(facts);
             if (decision == son::roaming::eDecision::EVALUATE) {
                 auto &attempt = m_roaming_attempts[sta_mac];
@@ -2574,6 +2582,10 @@ bool Controller::handle_tlv_associated_sta_link_metrics(const sMacAddr &src_mac,
                 auto new_task = std::make_shared<optimal_path_task>(
                     database, cmdu_tx, m_task_pool, sta_mac_str, 0, "roaming candidate");
                 m_task_pool.add_task(new_task);
+            } else if (decision == son::roaming::eDecision::SUGGEST) {
+                next_check = now + std::chrono::seconds(son::roaming::steer_backoff_seconds(0));
+                suggest_roaming(*station, bssid_info.bssid, radio, host_agent, suggestions,
+                                facts.rssi_dbm, facts.threshold_dbm);
             } else if (decision != son::roaming::eDecision::ABOVE_THRESHOLD &&
                        decision != son::roaming::eDecision::COOLDOWN) {
                 LOG(DEBUG) << "Roaming candidate " << sta_mac_str << " ("
@@ -2589,6 +2601,58 @@ bool Controller::handle_tlv_associated_sta_link_metrics(const sMacAddr &src_mac,
         }
     }
     return ret_val;
+}
+
+void Controller::suggest_roaming(Station &station, const sMacAddr &bssid,
+                                 const std::shared_ptr<Agent::sRadio> &radio,
+                                 const std::shared_ptr<Agent> &host_agent,
+                                 sRoamingSuggestions &suggestions, int rssi_dbm, int threshold_dbm)
+{
+    auto sta_mac = tlvf::mac_to_string(station.mac);
+    auto ssid    = database.get_bss_ssid(bssid);
+    auto band    = database.get_radio_wifi_channel(radio->radio_uid).get_freq_type();
+
+    // The same network on the other agents.
+    std::vector<std::string> targets;
+    std::vector<bool> same_band;
+    for (const auto &agent : database.get_all_connected_agents()) {
+        if (!agent || agent == host_agent) {
+            continue;
+        }
+        for (const auto &radio_entry : agent->radios) {
+            auto &candidate = radio_entry.second;
+            if (!candidate || !database.is_radio_active(candidate->radio_uid)) {
+                continue;
+            }
+            auto target = database.get_bss_by_ssid(candidate->radio_uid, ssid);
+            if (target.empty()) {
+                continue;
+            }
+            targets.push_back(target);
+            same_band.push_back(
+                database.get_radio_wifi_channel(candidate->radio_uid).get_freq_type() == band);
+        }
+    }
+    int index = son::roaming::suggestion_target(same_band, suggestions.history.next_target);
+    if (index < 0) {
+        LOG(INFO) << "Roaming candidate " << sta_mac << ": no other access point with " << ssid
+                  << " to suggest";
+        return;
+    }
+
+    auto now = std::chrono::steady_clock::now();
+    son::roaming::suggestion_sent(suggestions.history, rssi_dbm, now);
+    LOG(INFO) << "Roaming candidate " << sta_mac << " on " << bssid << ": RSSI " << rssi_dbm
+              << " dBm below threshold " << threshold_dbm
+              << " dBm and nothing can measure it, suggesting " << targets[index]
+              << " (11v, it decides; suggestion " << suggestions.history.declined
+              << ", next one in "
+              << son::roaming::suggestion_wait_minutes(suggestions.history.declined)
+              << " min unless its signal drops " << son::roaming::SUGGEST_RSSI_DROP_DB
+              << " dB)";
+    // No disassociation imminent: the client is free to stay.
+    son_actions::steer_sta(database, cmdu_tx, m_task_pool, sta_mac, targets[index],
+                           " [roaming suggestion] ", " 11v (BTM) ", false);
 }
 
 bool Controller::other_agent_can_measure(const std::shared_ptr<Agent> &host_agent)

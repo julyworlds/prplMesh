@@ -11,8 +11,10 @@
 
 #include "agent_capabilities.h"
 
+#include <chrono>
 #include <cstdint>
 #include <string>
+#include <vector>
 
 /**
  * Client roaming decisions, kept free of the controller database so they can
@@ -123,6 +125,11 @@ struct sStation {
     bool host_beacon_usable = true;
     /** Its agent sends the BSS transition requests it is asked to (learned). */
     bool host_btm_usable = true;
+    /**
+     * A suggestion may be sent now (see suggestion_allowed): it wasn't
+     * declined recently, or its signal dropped further since.
+     */
+    bool suggestion_allowed = true;
 };
 
 /** What to do when a station's uplink signal is reported. */
@@ -154,6 +161,14 @@ enum class eDecision : uint8_t {
     COOLDOWN,
     /** Compare the access points (11k or cross measurements). */
     EVALUATE,
+    /**
+     * Nothing can measure it, but it supports 802.11v: send it a BSS
+     * transition request without disassociation imminent and let it decide
+     * (it scans and moves only if the other access point is better).
+     */
+    SUGGEST,
+    /** It declined a suggestion recently and its signal didn't drop further. */
+    SUGGESTION_DECLINED,
 };
 
 const char *to_string(eDecision decision);
@@ -211,6 +226,39 @@ eSupport client_beacon_support(bool probe_answered, bool probed, eSupport capabi
  * 600 s, and 1800 s after STEER_MAX_ATTEMPTS.
  */
 int steer_backoff_seconds(int failed_evaluations);
+
+/**
+ * Suggestions (eDecision::SUGGEST) to a client on one BSS. A client still
+ * there after a suggestion declined it (or ignored it): the next one waits
+ * suggestion_wait_minutes, unless its signal dropped SUGGEST_RSSI_DROP_DB
+ * since the last one. Each suggestion proposes the next candidate.
+ */
+struct sSuggestions {
+    int declined   = 0;
+    int rssi_dbm   = 0;
+    int next_target = 0;
+    std::chrono::steady_clock::time_point last{};
+};
+
+constexpr int SUGGEST_RSSI_DROP_DB = 6;
+
+/** Minutes after `declined` suggestions: 0, 30, 60, 120, then 240. */
+int suggestion_wait_minutes(int declined);
+
+bool suggestion_allowed(const sSuggestions &history, int rssi_dbm,
+                        std::chrono::steady_clock::time_point now);
+
+/** Record a suggestion sent (counted as declined until the client moves). */
+void suggestion_sent(sSuggestions &history, int rssi_dbm, std::chrono::steady_clock::time_point now);
+
+/**
+ * Candidate to suggest: those on the client's band first, rotating with
+ * next_target.
+ *
+ * @param same_band For each candidate, whether it is on the client's band.
+ * @return Index into same_band, -1 if there is none.
+ */
+int suggestion_target(const std::vector<bool> &same_band, int next_target);
 
 /** Steering type of a client steered by disconnecting it (eSteerMethod::DISCONNECT). */
 constexpr const char *STEERING_TYPE_DISCONNECT = " disconnect (no 11v) ";
