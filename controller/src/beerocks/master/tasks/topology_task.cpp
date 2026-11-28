@@ -934,6 +934,15 @@ bool topology_task::handle_associated_clients_tlv(ieee1905_1::CmduMessageRx &cmd
     for (std::pair<sMacAddr, sMacAddr> prev_connection : previous_connected) {
         sMacAddr sta_mac = prev_connection.first;
         if (current_connected.find(sta_mac) == current_connected.end()) {
+            // The BSS lists of this agent can still hold a station that has
+            // meanwhile associated to another agent (its association event
+            // came first). Only remove it if it is still on this BSS.
+            std::shared_ptr<Station> moved = database.get_station(sta_mac);
+            if (moved && moved->get_bss() && moved->get_bss()->bssid != prev_connection.second) {
+                LOG(DEBUG) << "Station " << sta_mac << " left " << prev_connection.second
+                           << " but is now on " << moved->get_bss()->bssid << ", keeping it";
+                continue;
+            }
             son_actions::handle_dead_station(tlvf::mac_to_string(sta_mac), true, database, tasks);
             std::shared_ptr<Station> sta = database.get_station(sta_mac);
             if (sta) {

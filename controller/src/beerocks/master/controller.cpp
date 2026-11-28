@@ -2443,6 +2443,28 @@ bool Controller::handle_tlv_associated_sta_link_metrics(const sMacAddr &src_mac,
 
         auto bssid_info = std::get<1>(response_list);
 
+        // A station the agent reports but the controller doesn't know (its
+        // association event was missed, or it was dropped while moving between
+        // agents): add it on the reported BSS, as for an Associated Clients
+        // TLV entry.
+        if (!database.get_station(sta_link_metric->sta_mac())) {
+            auto reported_radio = database.get_radio_by_bssid(bssid_info.bssid);
+            auto reporting      = database.get_agent_by_bssid(bssid_info.bssid);
+            if (reported_radio && reporting && reporting->al_mac == src_mac) {
+                const auto &mac = sta_link_metric->sta_mac();
+                LOG(INFO) << "Adding station " << mac << " reported by " << src_mac << " on "
+                          << bssid_info.bssid;
+                if (database.add_station(src_mac, mac, bssid_info.bssid)) {
+                    database.set_sta_wifi_channel(
+                        mac, database.get_radio_wifi_channel(reported_radio->radio_uid));
+                    database.set_sta_backhaul_iface_type(mac,
+                                                         beerocks::IFACE_TYPE_WIFI_UNSPECIFIED);
+                    son_actions::handle_completed_connection(database, cmdu_tx, m_task_pool,
+                                                             tlvf::mac_to_string(mac));
+                }
+            }
+        }
+
         // Verify reported BSSID and data model registered STAs BSSID is same.
         if (database.get_sta_parent(tlvf::mac_to_string(sta_link_metric->sta_mac())) !=
             tlvf::mac_to_string(bssid_info.bssid)) {
