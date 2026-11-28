@@ -7,6 +7,7 @@
  */
 
 #include "agent_monitoring_task.h"
+#include "../roaming_policy.h"
 #include "../db/db_algo.h"
 #include "../son_actions.h"
 
@@ -285,13 +286,10 @@ namespace {
 // decided by comparing the access points (11k measurements), so it is not
 // capped: with agents close to each other most clients are simply evaluated
 // more often. The floor keeps a very weak mesh link from disabling roaming.
-constexpr int MESH_ROAMING_MARGIN_DB          = 4;
-constexpr int MESH_ROAMING_THRESHOLD_MIN_DBM  = -80;
 // Without a wireless mesh link (wired backhaul) there is no RSSI between the
 // agents to derive the threshold from: assume a 5 GHz link at this RSSI
 // (threshold -65 dBm on 5 GHz, band-adjusted on 2.4 GHz) unless
 // sta_reporting_rcpi_threshold is configured.
-constexpr int MESH_ROAMING_FALLBACK_LINK_DBM = -69;
 constexpr auto MESH_ROAMING_THRESHOLD_PERIOD  = std::chrono::seconds(15);
 // Resend the policy only when the threshold moved at least this much (RCPI
 // units, 0.5 dB each) so link RSSI jitter doesn't cause policy churn.
@@ -353,32 +351,15 @@ bool strongest_mesh_link(db &database, const Agent &agent, int &rssi, beerocks::
 /** RCPI threshold for the Metric Reporting Policy of a radio, 0 if unknown. */
 uint8_t mesh_rcpi_threshold(db &database, const Agent &agent, const Agent::sRadio &radio)
 {
-    int link_rssi;
-    beerocks::eFreqType link_band;
-    if (!strongest_mesh_link(database, agent, link_rssi, link_band)) {
-        if (database.get_all_connected_agents().size() < 2) {
-            return 0; // no other agent to roam to
-        }
-        if (database.config.sta_reporting_rcpi_threshold) {
-            return database.config.sta_reporting_rcpi_threshold;
-        }
-        link_rssi = MESH_ROAMING_FALLBACK_LINK_DBM;
-        link_band = beerocks::FREQ_5G;
-    }
-
-    int threshold     = link_rssi + MESH_ROAMING_MARGIN_DB;
-    bool radio_is_24g = radio.get_band() == beerocks::FREQ_24G;
-    bool link_is_24g  = link_band == beerocks::FREQ_24G;
-    // 2.4 GHz loses less signal over the same distance.
-    if (radio_is_24g && !link_is_24g) {
-        threshold += database.config.roaming_band_pathloss_delta_db;
-    } else if (!radio_is_24g && link_is_24g) {
-        threshold -= database.config.roaming_band_pathloss_delta_db;
-    }
-    threshold = std::max(MESH_ROAMING_THRESHOLD_MIN_DBM, threshold);
-    threshold = std::min(threshold, 0); // RCPI tops out at 0 dBm
-
-    return static_cast<uint8_t>((threshold + 110) * 2);
+    son::roaming::sMeshLink link;
+    beerocks::eFreqType link_band = beerocks::FREQ_5G;
+    link.have_link        = strongest_mesh_link(database, agent, link.link_rssi_dbm, link_band);
+    link.link_is_24g      = link_band == beerocks::FREQ_24G;
+    link.radio_is_24g     = radio.get_band() == beerocks::FREQ_24G;
+    link.connected_agents = database.get_all_connected_agents().size();
+    link.configured_rcpi  = database.config.sta_reporting_rcpi_threshold;
+    link.band_delta_db    = database.config.roaming_band_pathloss_delta_db;
+    return son::roaming::mesh_threshold_rcpi(link);
 }
 
 } // namespace
@@ -1105,21 +1086,20 @@ bool agent_monitoring_task::send_multi_ap_policy_config_request(const sMacAddr &
         // agents when they drop below the roaming threshold. Optionally the
         // agent may steer them itself (RCPI-based steering), but it picks the
         // target on its own, so only with a poor-signal threshold.
-        auto steering_policy = wfa_map::tlvSteeringPolicy::eSteeringPolicy(
-            database.config.steering_policy);
-        auto rcpi_steering_threshold = database.config.rcpi_steering_threshold;
-        uint8_t mesh_threshold       = mesh_rcpi_threshold(database, *agent, *radio.second);
-        if (!agent->is_prplmesh && mesh_threshold) {
-            // agent_steering / agent_steering_threshold_dbm (UCI) let the
-            // agent's own steering be disabled, or limited to clients with a
-            // poor signal, if it fights the controller's decisions.
-            int agent_mode = 0, agent_threshold_dbm = -75;
+        int agent_mode = 0, agent_threshold_dbm = -75;
+        if (!agent->is_prplmesh) {
             beerocks::bpl::cfg_get_agent_steering(agent_mode, agent_threshold_dbm);
-            steering_policy = wfa_map::tlvSteeringPolicy::eSteeringPolicy(agent_mode);
-            rcpi_steering_threshold =
-                agent_threshold_dbm ? uint8_t((agent_threshold_dbm + 110) * 2) : mesh_threshold;
+        }
+        auto policy = son::roaming::agent_steering(
+            agent->is_prplmesh, database.config.steering_policy,
+            database.config.rcpi_steering_threshold, agent_mode, agent_threshold_dbm,
+            mesh_rcpi_threshold(database, *agent, *radio.second));
+        auto steering_policy = wfa_map::tlvSteeringPolicy::eSteeringPolicy(policy.policy);
+        auto rcpi_steering_threshold = policy.rcpi_threshold;
+        if (!agent->is_prplmesh) {
             LOG(INFO) << "Agent-initiated steering for radio " << radio.second->radio_uid
-                      << ": policy " << agent_mode << ", RCPI " << int(rcpi_steering_threshold);
+                      << ": policy " << int(policy.policy) << ", RCPI "
+                      << int(policy.rcpi_threshold);
         }
         radio_ap_control_policy.radio_ap_mac    = radio.second->radio_uid;
         radio_ap_control_policy.steering_policy = radio.second->steering_policies.steering_policy =
