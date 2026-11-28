@@ -127,6 +127,8 @@ private:
     std::set<std::string> hostaps;
     /** Candidates measured with the standard Unassociated STA Link Metrics Query. */
     std::set<std::string> m_std_unassoc_hostaps;
+    /** Of those, already asked in this evaluation (the query isn't repeated). */
+    std::set<std::string> m_std_unassoc_asked;
     int calculate_measurement_delay_count = 0;
     /** Beacon report mode for this station (son::roaming::BEACON_MODE_*). */
     uint8_t m_beacon_mode = 1;

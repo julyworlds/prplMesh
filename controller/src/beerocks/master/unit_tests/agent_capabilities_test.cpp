@@ -220,6 +220,12 @@ TEST(standard_unassoc, radio_answering_empty_is_dropped_then_retried)
                                            radio.usable(t0 + std::chrono::hours(6))));
 }
 
+TEST(standard_unassoc, waits_for_a_slow_measurement)
+{
+    // RE500X 5 GHz: listens 7 s and answers after 7-9 s.
+    EXPECT_GE(STANDARD_UNASSOC_TIMEOUT_MS, 10000);
+}
+
 TEST(standard_unassoc, empty_5ghz_leaves_the_mac_to_suggestions)
 {
     // Mac on the router (5 GHz, empty table reports, BTM): with the
