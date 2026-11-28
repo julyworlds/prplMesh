@@ -356,6 +356,15 @@ bool bpl_cfg_get_wireless_settings(std::list<son::wireless_utils::sBssInfoConf> 
     return true;
 }
 
+bool bpl_cfg_persist_wifi_configuration(
+    const std::string &hostap_iface,
+    const std::list<son::wireless_utils::sBssInfoConf> &bss_info_conf_list, std::string &device,
+    bool &changed)
+{
+    changed = false;
+    return true;
+}
+
 bool bpl_cfg_get_wifi_credentials(const std::string &iface,
                                   son::wireless_utils::sBssInfoConf &configuration)
 {

@@ -9,6 +9,7 @@
 #include <bpl/bpl_cfg.h>
 
 #include "../../common/uci/bpl_uci.h"
+#include "../../common/uci/wifi_persist.h"
 #include "../../common/utils/utils.h"
 #include "../../common/utils/utils_net.h"
 
@@ -407,6 +408,88 @@ bool bpl_cfg_get_wireless_settings(std::list<son::wireless_utils::sBssInfoConf> 
         add_or_merge_bss_profile(wireless_settings, std::move(configuration));
     }
 
+    return true;
+}
+
+bool bpl_cfg_persist_wifi_configuration(
+    const std::string &hostap_iface,
+    const std::list<son::wireless_utils::sBssInfoConf> &bss_info_conf_list, std::string &device,
+    bool &changed)
+{
+    changed = false;
+
+    std::string management_mode;
+    uci_get_option("prplmesh", "prplmesh", "config", "management_mode", management_mode);
+    if (management_mode != "Multi-AP-Agent") {
+        return true; // the wireless configuration is the user's
+    }
+
+    std::string radio_section;
+    if (!uci_find_section_by_option("prplmesh", "wifi-device", "hostap_iface", hostap_iface,
+                                    radio_section) ||
+        radio_section.empty() ||
+        !uci_get_option("prplmesh", "wifi-device", radio_section, "wireless_device", device) ||
+        device.empty()) {
+        LOG(ERROR) << "No wireless device configured for " << hostap_iface;
+        return false;
+    }
+
+    std::vector<std::string> names;
+    if (!uci_get_all_sections("wireless", "wifi-iface", names)) {
+        LOG(ERROR) << "Failed to read the wireless configuration";
+        return false;
+    }
+    std::vector<wifi_persist::sSection> sections;
+    for (const auto &name : names) {
+        OptionsUnorderedMap options;
+        if (!uci_get_section("wireless", "wifi-iface", name, options)) {
+            continue;
+        }
+        sections.push_back({name, {options.begin(), options.end()}});
+    }
+
+    std::vector<wifi_persist::sBss> networks;
+    for (const auto &conf : bss_info_conf_list) {
+        wifi_persist::sBss bss;
+        bss.ssid       = conf.ssid;
+        bss.key        = conf.network_key;
+        bss.auth       = uint16_t(conf.authentication_type);
+        bss.encryption = uint16_t(conf.encryption_type);
+        // A backhaul-only network is hidden unless the controller says otherwise.
+        bss.hidden = conf.hidden_ssid == WSC::eWscVendorExtHiddenSsid::ENABLED ||
+                     (conf.hidden_ssid == WSC::eWscVendorExtHiddenSsid::UNSET && conf.backhaul &&
+                      !conf.fronthaul);
+        bss.fronthaul  = conf.fronthaul;
+        bss.backhaul   = conf.backhaul;
+        bss.teardown   = conf.teardown;
+        networks.push_back(bss);
+    }
+
+    auto plan = wifi_persist::plan(device, sections, networks, "lan");
+    if (!plan.changed()) {
+        LOG(DEBUG) << "Wireless configuration of " << device << " already up to date";
+        return true;
+    }
+    for (const auto &name : plan.add) {
+        if (!uci_add_section("wireless", "wifi-iface", name, false)) {
+            LOG(ERROR) << "Failed to add wireless section " << name;
+            return false;
+        }
+    }
+    for (const auto &section : plan.set) {
+        OptionsUnorderedMap options(section.second.begin(), section.second.end());
+        if (!uci_set_section("wireless", "wifi-iface", section.first, options, false)) {
+            LOG(ERROR) << "Failed to set wireless section " << section.first;
+            return false;
+        }
+        LOG(INFO) << "Wireless section " << section.first << ": " << options.size()
+                  << " option(s) updated from the controller's configuration";
+    }
+    if (!uci_commit_changes("wireless")) {
+        LOG(ERROR) << "Failed to commit the wireless configuration";
+        return false;
+    }
+    changed = true;
     return true;
 }
 

@@ -30,9 +30,12 @@ endif()
 add_executable(roaming_policy_test
     ${CMAKE_CURRENT_LIST_DIR}/roaming_policy_test.cpp
     ${CMAKE_CURRENT_LIST_DIR}/probe_rssi_cache_test.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/wifi_persist_test.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/../../../../../framework/platform/bpl/common/uci/wifi_persist.cpp
     ${CMAKE_CURRENT_LIST_DIR}/../roaming_policy.cpp
 )
 target_include_directories(roaming_policy_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/..
-    ${CMAKE_CURRENT_LIST_DIR}/../../../../../common/beerocks/bwl/nl80211)
+    ${CMAKE_CURRENT_LIST_DIR}/../../../../../common/beerocks/bwl/nl80211
+    ${CMAKE_CURRENT_LIST_DIR}/../../../../../framework/platform/bpl/common/uci)
 target_link_libraries(roaming_policy_test gtest_main)
 add_test(NAME roaming_policy_test COMMAND $<TARGET_FILE:roaming_policy_test>)
