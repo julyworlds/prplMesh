@@ -40,12 +40,24 @@ const char *to_string(eDecision decision)
 }
 
 eSupport beacon_report_support(bool rrm_unknown, bool rrm, bool beacon_active,
-                               bool beacon_passive)
+                               bool beacon_passive, bool beacon_table)
 {
     if (rrm_unknown) {
         return eSupport::UNKNOWN;
     }
-    return rrm && (beacon_active || beacon_passive) ? eSupport::YES : eSupport::NO;
+    return rrm && (beacon_active || beacon_passive || beacon_table) ? eSupport::YES
+                                                                     : eSupport::NO;
+}
+
+uint8_t beacon_measurement_mode(bool beacon_active, bool beacon_passive, bool beacon_table)
+{
+    if (!beacon_active && !beacon_passive && beacon_table) {
+        return BEACON_MODE_TABLE;
+    }
+    if (!beacon_active && beacon_passive) {
+        return BEACON_MODE_PASSIVE;
+    }
+    return BEACON_MODE_ACTIVE;
 }
 
 eDecision decide(const sStation &station)

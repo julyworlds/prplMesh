@@ -159,7 +159,9 @@ static void bml_utils_dump_conn_map(
                 ss << ", 11k: "
                    << ((node->client_caps & BML_CLIENT_CAPS_11K_UNKNOWN)
                            ? "?"
-                           : ((node->client_caps & BML_CLIENT_CAPS_11K) ? "1" : "0"))
+                           : ((node->client_caps & BML_CLIENT_CAPS_11K_TABLE)
+                                  ? "t"
+                                  : ((node->client_caps & BML_CLIENT_CAPS_11K) ? "1" : "0")))
                    << ", 11v: " << ((node->client_caps & BML_CLIENT_CAPS_11V) ? 1 : 0);
             }
             ss << std::endl;

@@ -309,6 +309,8 @@ std::ptrdiff_t network_map::fill_bml_station_data(db &database, std::shared_ptr<
             } else if (caps->rrm_supported &&
                        (caps->beacon_report_active || caps->beacon_report_passive)) {
                 node->client_caps |= BML_CLIENT_CAPS_11K;
+            } else if (caps->rrm_supported && caps->beacon_report_table) {
+                node->client_caps |= BML_CLIENT_CAPS_11K | BML_CLIENT_CAPS_11K_TABLE;
             }
             if (caps->btm_supported) {
                 node->client_caps |= BML_CLIENT_CAPS_11V;

@@ -27,10 +27,23 @@ enum class eSupport : uint8_t { UNKNOWN, YES, NO };
  * 802.11k beacon report support from the RM Enabled Capabilities of the
  * association frame. A station may have the element (neighbor reports, link
  * measurements...) without beacon reports: only the beacon report bits
- * count. rrm_unknown when the capabilities didn't come from the frame.
+ * count, any of active, passive or table (answered from its last scan).
+ * rrm_unknown when the capabilities didn't come from the frame.
  */
 eSupport beacon_report_support(bool rrm_unknown, bool rrm, bool beacon_active,
-                               bool beacon_passive);
+                               bool beacon_passive, bool beacon_table);
+
+/** Beacon report measurement modes (as beerocks::eMeasurementMode11K). */
+constexpr uint8_t BEACON_MODE_PASSIVE = 0;
+constexpr uint8_t BEACON_MODE_ACTIVE  = 1;
+constexpr uint8_t BEACON_MODE_TABLE   = 2;
+
+/**
+ * Mode to ask a station for beacon reports in: active when it supports it
+ * (it probes and listens right away), else passive, else table (it answers
+ * from its last scan: macOS only offers this one).
+ */
+uint8_t beacon_measurement_mode(bool beacon_active, bool beacon_passive, bool beacon_table);
 
 /** Agent-initiated steering policies (Steering Policy TLV). */
 constexpr uint8_t AGENT_STEERING_DISALLOWED = 0;

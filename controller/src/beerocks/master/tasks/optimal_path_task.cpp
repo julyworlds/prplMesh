@@ -381,6 +381,23 @@ void optimal_path_task::work()
         //initialize default 11k request params
         measurement_request.sta_mac          = tlvf::mac_from_string(sta_mac);
         measurement_request.measurement_mode = beerocks::MEASURE_MODE_ACTIVE;
+        {
+            // A station offering only table mode (macOS) answers from its
+            // last scan; it ignores active and passive requests.
+            auto caps = database.get_sta_current_capabilities(sta_mac);
+            if (caps && caps->valid &&
+                caps->rrm_supported != beerocks::message::STA_CAPS_RRM_UNKNOWN) {
+                m_beacon_mode = son::roaming::beacon_measurement_mode(
+                    caps->beacon_report_active, caps->beacon_report_passive,
+                    caps->beacon_report_table);
+            } else {
+                m_beacon_mode = son::roaming::BEACON_MODE_ACTIVE;
+            }
+            if (m_beacon_mode == son::roaming::BEACON_MODE_TABLE) {
+                TASK_LOG(DEBUG) << sta_mac << " only reports from its scan table, using table mode";
+                measurement_request.measurement_mode = beerocks::MEASURE_MODE_TABLE;
+            }
+        }
         measurement_request.rand_ival = beerocks::BEACON_MEASURE_DEFAULT_RANDOMIZATION_INTERVAL;
         measurement_request.duration  = beerocks::BEACON_MEASURE_DEFAULT_ACTIVE_DURATION;
         measurement_request.sta_mac   = tlvf::mac_from_string(sta_mac);
@@ -427,7 +444,9 @@ void optimal_path_task::work()
                 auto ap_mac               = potential_ap_iter->first;
                 bool is_valid_measurement = potential_ap_iter->second;
                 if (!is_valid_measurement) { // this ap measurement was not received
-                    if (ap_mac == current_hostap && beacon_measurement_request_cycle_count > 0) {
+                    if (m_beacon_mode == son::roaming::BEACON_MODE_TABLE) {
+                        measurement_request.measurement_mode = beerocks::MEASURE_MODE_TABLE;
+                    } else if (ap_mac == current_hostap && beacon_measurement_request_cycle_count > 0) {
                         measurement_request.measurement_mode = beerocks::MEASURE_MODE_PASSIVE;
                         measurement_request.duration =
                             beerocks::BEACON_MEASURE_DEFAULT_PASSIVE_DURATION;

@@ -120,6 +120,8 @@ private:
     //CROSS
     std::set<std::string> hostaps;
     int calculate_measurement_delay_count = 0;
+    /** Beacon report mode for this station (son::roaming::BEACON_MODE_*). */
+    uint8_t m_beacon_mode = 1;
 };
 
 } // namespace son
