@@ -7,6 +7,7 @@
  */
 
 #include "son_actions.h"
+#include "roaming_policy.h"
 
 #include "db/db_algo.h"
 #include "tasks/agent_monitoring_task.h"
@@ -874,13 +875,18 @@ bool son_actions::send_beacon_metrics_query(db &database, ieee1905_1::CmduMessag
         return false;
     }
     query->associated_sta_mac()     = request.sta_mac;
-    query->operating_class()        = uint8_t(request.op_class);
+    // The 20 MHz class of the channel: with the radio's class (128 for
+    // 80 MHz) the channel number would have to be the center channel, and
+    // "class 128, channel 36" is an invalid request.
+    auto op_class = son::roaming::op_class_20mhz(request.channel);
+    query->operating_class() = op_class ? op_class : uint8_t(request.op_class);
     query->channel_number()         = request.channel;
     query->bssid()                  = request.bssid;
     query->reporting_detail_value() = 0; // no frame body
     // No SSID (wildcard), no AP channel reports: a specific channel is used.
 
     LOG(DEBUG) << "Beacon Metrics Query to " << agent_mac << " for " << request.sta_mac
-               << " on " << request.bssid << " channel " << int(request.channel);
+               << " on " << request.bssid << " channel " << int(request.channel)
+               << " op class " << int(query->operating_class());
     return send_cmdu_to_agent(agent_mac, cmdu_tx, database);
 }

@@ -254,6 +254,16 @@ constexpr int MESH_ROAMING_THRESHOLD_HYST_RCPI = 8;
  */
 bool mesh_threshold_update_needed(uint8_t current_rcpi, uint8_t wanted_rcpi);
 
+/**
+ * Global operating class of a 20 MHz channel (2.4 and 5 GHz), 0 if unknown.
+ *
+ * 802.11 measurement and BSS transition requests name a channel by its
+ * operating class and number: for the 80 MHz classes (128) the number is the
+ * center channel, so "class 128, channel 36" is invalid and stations ignore
+ * the request. The 20 MHz class of the primary channel is always valid.
+ */
+uint8_t op_class_20mhz(int channel);
+
 inline int rcpi_to_dbm(uint8_t rcpi) { return rcpi / 2 - 110; }
 inline uint8_t dbm_to_rcpi(int dbm) { return static_cast<uint8_t>((dbm + 110) * 2); }
 
