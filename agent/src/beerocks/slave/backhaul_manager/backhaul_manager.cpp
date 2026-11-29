@@ -65,7 +65,9 @@ namespace beerocks {
 // Reduced the tasks_timer_period to 90 from 500 milliseconds to fix
 // the issue mentioned in PPM-1939.
 // Optimizing the task wakeup time will be handled as part of PPM-1955.
-constexpr auto tasks_timer_period = std::chrono::milliseconds(90);
+// Task timeouts are seconds long (heartbeats, retries, periodic queries): a
+// shorter period only wakes the thread up for nothing.
+constexpr auto tasks_timer_period = std::chrono::milliseconds(250);
 
 /**
  * Time between successive timer executions of the FSM timer
