@@ -8,6 +8,7 @@
 
 #include "ap_wlan_hal_nl80211.h"
 #include "hostapd_sta_flags.h"
+#include "monitor_capture.h"
 #include <bcl/beerocks_os_utils.h>
 #include <bcl/beerocks_utils.h>
 #include <bcl/network/network_utils.h>
@@ -367,6 +368,9 @@ ap_wlan_hal_nl80211::~ap_wlan_hal_nl80211()
     }
     if (m_probe_thread.joinable()) {
         m_probe_thread.join();
+    }
+    if (m_capture_thread.joinable()) {
+        m_capture_thread.join();
     }
 }
 
@@ -1259,21 +1263,50 @@ bool ap_wlan_hal_nl80211::sta_unassoc_rssi_measurement(const std::string &mac, i
     LOG(INFO) << "Station " << sta << ": " << samples << " probe requests in the last "
               << int(ProbeRssiCache::MAX_AGE_SEC) << " s, signal " << dbm << " dBm";
 
+    // A station connected to another AP sends no probe requests: listen to
+    // its frames instead, on the channel the radio already uses only (never
+    // switch channel), in the background, one station at a time.
+    constexpr int CAPTURE_MS = 2000;
+    if (dbm == beerocks::RSSI_INVALID && chan == get_radio_info().channel &&
+        !m_capture_busy.exchange(true)) {
+        if (m_capture_thread.joinable()) {
+            m_capture_thread.join();
+        }
+        const auto iface   = get_iface_name();
+        const auto sta_mac = tlvf::mac_from_string(sta);
+        m_capture_thread   = std::thread([this, iface, sta_mac]() {
+            int signal = beerocks::RSSI_INVALID, frames = 0;
+            if (!monitor_capture_signal(iface, sta_mac, CAPTURE_MS, signal, frames)) {
+                signal = beerocks::RSSI_INVALID;
+            }
+            LOG(INFO) << "Station " << sta_mac << ": " << frames << " frames heard in "
+                      << CAPTURE_MS << " ms, signal " << signal << " dBm";
+            push_unassoc_rssi(sta_mac, signal, frames);
+            m_capture_busy = false;
+        });
+        return true;
+    }
+
+    push_unassoc_rssi(tlvf::mac_from_string(sta), dbm, samples);
+    return true;
+}
+
+void ap_wlan_hal_nl80211::push_unassoc_rssi(const sMacAddr &mac, int dbm, int samples)
+{
     auto msg_buff =
         ALLOC_SMART_BUFFER(sizeof(sACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_RESPONSE));
     auto msg =
         reinterpret_cast<sACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_RESPONSE *>(msg_buff.get());
     if (!msg) {
         LOG(ERROR) << "Memory allocation failed";
-        return false;
+        return;
     }
     memset(msg_buff.get(), 0, sizeof(sACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_RESPONSE));
-    msg->params.result.mac = tlvf::mac_from_string(sta);
+    msg->params.result.mac = mac;
     msg->params.rx_rssi    = int8_t(dbm);
     msg->params.rx_snr     = beerocks::SNR_INVALID;
     msg->params.rx_packets = int8_t(std::min(samples, 127));
     event_queue_push(Event::STA_Unassoc_RSSI, msg_buff);
-    return true;
 }
 
 bool ap_wlan_hal_nl80211::sta_softblock_add(

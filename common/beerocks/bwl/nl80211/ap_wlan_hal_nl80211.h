@@ -158,6 +158,12 @@ private:
     std::thread m_probe_thread;
     std::atomic<bool> m_probe_stop{false};
     std::atomic<int> m_probe_listener_pid{-1};
+
+    /** Measures a station without recent probe requests from its frames. */
+    std::thread m_capture_thread;
+    std::atomic<bool> m_capture_busy{false};
+    /** Pushes the response to an unassociated station measurement. */
+    void push_unassoc_rssi(const sMacAddr &mac, int dbm, int samples);
     void probe_listener(const std::string &ifname);
 
     // Connected-clients import and reconciliation (STA-FIRST/STA-NEXT sweep)
