@@ -1056,7 +1056,7 @@ void LinkMetricsCollectionTask::handle_ap_metrics_response(ieee1905_1::CmduMessa
         return;
     }
 
-    LOG(INFO) << "Found AP_Metrics_Query map for MID : " << std::hex << mid_index;
+    LOG(DEBUG) << "Found AP_Metrics_Query map for MID : " << std::hex << mid_index;
 
     for (const auto &ap_metrics_tlv : ap_metrics_tlv_list) {
         wfa_map::tlvApExtendedMetrics *ap_extended_metrics_tlv     = 0;

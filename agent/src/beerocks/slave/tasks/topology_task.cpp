@@ -1445,7 +1445,7 @@ bool TopologyTask::add_backhaul_sta_radio_capabilities()
 
         sMacAddr backhaul_mac;
         if (radio->back.iface_mac == net::network_utils::ZERO_MAC) {
-            LOG(INFO) << "Radio STA Interface HAL is not initialized, iface="
+            LOG(DEBUG) << "Radio STA Interface HAL is not initialized, iface="
                       << radio->back.iface_name;
             backhaul_sta_radio_cap_tlv->sta_mac_included() =
                 wfa_map::tlvBackhaulStaRadioCapabilities::eStaMacIncluded::FIELD_NOT_PRESENT;

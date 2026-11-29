@@ -254,7 +254,7 @@ void monitor_rssi::process()
                     (sta_node->get_last_change_time() +
                      std::chrono::milliseconds(mon_db->MONITOR_LAST_CHANGE_TIMEOUT_MSEC))) {
                     sta_node->set_arp_state(monitor_sta_node::SEND_ARP);
-                    LOG(INFO) << "state IDLE --> SEND_ARP, LAST_CHANGE_TIMEOUT"
+                    LOG(DEBUG) << "state IDLE --> SEND_ARP, LAST_CHANGE_TIMEOUT"
                               << " ip=" << sta_node->get_ipv4() << " mac=" << sta_mac
                               << " sending arp";
                 }
@@ -276,7 +276,7 @@ void monitor_rssi::process()
                      std::chrono::milliseconds(mon_db->MONITOR_ARP_TIMEOUT_MSEC)))) {
             sta_node->arp_retry_count_inc();
             if (sta_node->arp_retry_count_get() > mon_db->MONITOR_ARP_RETRY_COUNT) {
-                LOG(INFO) << "state WAIT_REPLY|WAIT_FIRST_REPLY --> IDLE, arp_retry_count > "
+                LOG(DEBUG) << "state WAIT_REPLY|WAIT_FIRST_REPLY --> IDLE, arp_retry_count > "
                              "MONITOR_ARP_RETRY_COUNT";
                 if (sta_node->arp_recv_count_get() == 0) {
                     auto notification = message_com::create_vs_message<
@@ -291,7 +291,7 @@ void monitor_rssi::process()
 
                     m_slave_client->send_cmdu(cmdu_tx);
 
-                    LOG(INFO) << "arp_recv_count == 0, max arp retry no recv, send > "
+                    LOG(DEBUG) << "arp_recv_count == 0, max arp retry no recv, send > "
                                  "NO_ACTIVITY_NOTIFICATION";
                     sta_node->clear_rx_rssi_request_id_list();
                 } else {

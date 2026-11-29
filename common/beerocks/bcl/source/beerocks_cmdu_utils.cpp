@@ -56,7 +56,7 @@ bool CmduUtils::verify_cmdu(uint8_t *data, size_t length)
                 }
 
             } else {
-                LOG(INFO) << "Not an Intel vendor specific message!";
+                LOG(DEBUG) << "Not an Intel vendor specific message!";
             }
 
             // cancel the swap we did

@@ -720,7 +720,7 @@ void CapabilityReportingTask::handle_backhaul_sta_capability_query(
         sMacAddr backhaul_mac;
         if (radio->back.iface_mac == net::network_utils::ZERO_MAC) {
             // This case occurs in case of wired backhaul
-            LOG(INFO) << "Radio STA Interface HAL is not initialized, iface="
+            LOG(DEBUG) << "Radio STA Interface HAL is not initialized, iface="
                       << radio->back.iface_name;
             backhaul_sta_radio_cap_tlv->sta_mac_included() =
                 wfa_map::tlvBackhaulStaRadioCapabilities::eStaMacIncluded::FIELD_NOT_PRESENT;

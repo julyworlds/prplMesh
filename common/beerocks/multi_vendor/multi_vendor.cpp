@@ -164,7 +164,7 @@ bool tlvf_handler::add_vs_tlv(ieee1905_1::CmduMessageTx &cmdu_tx, ieee1905_1::eM
 
     for (std::size_t i = 0; i < v.size(); ++i) {
         if (!v[i](cmdu_tx)) {
-            LOG(WARNING) << "add_vs_tlv: handler #" << i << " failed for message type " << msg_type;
+            LOG(DEBUG) << "add_vs_tlv: handler #" << i << " failed for message type " << msg_type;
         }
     }
 

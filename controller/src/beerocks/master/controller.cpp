@@ -2816,7 +2816,7 @@ bool Controller::handle_tlv_associated_sta_extended_link_metrics(const sMacAddr 
          cmdu_rx.getClassList<wfa_map::tlvAssociatedStaExtendedLinkMetrics>()) {
 
         if (sta_extended_link_metric->metrics_list_length() == 0) {
-            LOG(INFO) << "No metrics provided for the station "
+            LOG(DEBUG) << "No metrics provided for the station "
                       << sta_extended_link_metric->associated_sta();
             continue;
         }

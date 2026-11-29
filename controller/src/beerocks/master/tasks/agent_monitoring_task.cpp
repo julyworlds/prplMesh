@@ -858,7 +858,7 @@ bool agent_monitoring_task::start_agent_monitoring(const sMacAddr &src_mac,
 
         if (radio_entry.radio_bss_list_length() != bsses_from_m2.size()) {
 
-            LOG(WARNING) << "Not all BSSes from M2 configured by agent";
+            LOG(DEBUG) << "Not all BSSes from M2 configured by agent";
             // Not all BSSes from M2 configured by Agents radio
             return false;
         }
@@ -1573,7 +1573,7 @@ void agent_monitoring_task::save_radio_statistics(const sMacAddr &src_mac,
     if (!radio_metrics_tlv) {
         if (agent->profile >
             wfa_map::tlvProfile2MultiApProfile::eMultiApProfile::MULTIAP_PROFILE_1) {
-            LOG(ERROR) << "Agent " << src_mac << " has profile " << agent->profile
+            LOG(DEBUG) << "Agent " << src_mac << " has profile " << agent->profile
                        << ", it should have included Profile2 Radio Metrics!";
         }
         return;
