@@ -40,8 +40,8 @@
 
 #include <chrono>
 #include <cstddef>
-#include <map>
-#include <set>
+#include <unordered_map>
+#include <unordered_set>
 #include <ctime>
 #include <stdint.h>
 
@@ -347,9 +347,9 @@ private:
     void request_scan_links();
 
     /** Last stored-results request to each radio. */
-    std::map<sMacAddr, std::chrono::steady_clock::time_point> m_scan_links_requested;
+    std::unordered_map<sMacAddr, std::chrono::steady_clock::time_point> m_scan_links_requested;
     /** Agents whose stored-results report is still awaited (not the DCS task's). */
-    std::set<sMacAddr> m_scan_links_pending;
+    std::unordered_set<sMacAddr> m_scan_links_pending;
     /** Next time the mesh links are looked at. */
     std::chrono::steady_clock::time_point m_scan_links_next_check;
 
