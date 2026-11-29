@@ -314,6 +314,33 @@ bool supports_band(bool advertised, bool connected_on_band);
 bool candidate_through_siblings(bool backhaul_radio, bool gateway, bool serves_client_ssid);
 
 /**
+ * RSSI (dBm) of a 1905 Receiver Link Metric: prplMesh agents report the
+ * signal in dBm (as int8), other agents (a TP-Link RE500X) the RCPI of
+ * EasyMesh. False if it carries none.
+ */
+bool link_metric_rssi_dbm(uint8_t raw, bool reporter_is_prplmesh, int &dbm);
+
+/** Largest difference of transmit power (antennas included) taken as real. */
+constexpr int MAX_LINK_ASYMMETRY_DB = 20;
+
+/**
+ * Correction to compare a candidate access point with the current one by the
+ * signal the client would receive, from their uplink measurements.
+ *
+ * Both measure how they hear the client; the client hears each one by its
+ * transmit power instead, and access points differ (a TP-Link at 12 dBm, a
+ * router at 20 dBm with more antennas). How the two hear each other gives
+ * that difference: the current one hears the candidate louder than the other
+ * way round by as much as the candidate transmits louder. Added to the
+ * candidate's uplink signal. False (no correction) if implausible.
+ *
+ * @param current_hears_candidate dBm at which the current AP hears the candidate
+ * @param candidate_hears_current dBm at which the candidate hears the current AP
+ */
+bool downlink_correction_db(int current_hears_candidate, int candidate_hears_current,
+                            int &correction);
+
+/**
  * Whether cross measured candidates are compared by signal: when preferred,
  * or when the RSSI at the current access point came from the link metrics,
  * which give no PHY rate of the client to base an estimate on (a Mac at

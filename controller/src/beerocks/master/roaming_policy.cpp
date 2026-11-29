@@ -153,6 +153,30 @@ bool compare_candidates_by_signal(bool prefer_signal_strength, bool rssi_from_li
     return prefer_signal_strength || rssi_from_link_metrics;
 }
 
+bool link_metric_rssi_dbm(uint8_t raw, bool reporter_is_prplmesh, int &dbm)
+{
+    if (reporter_is_prplmesh) {
+        dbm = int8_t(raw);
+        return dbm < 0 && dbm > -128;
+    }
+    if (raw == 0 || raw > 220) { // RCPI 255: not available
+        return false;
+    }
+    dbm = raw / 2 - 110;
+    return true;
+}
+
+bool downlink_correction_db(int current_hears_candidate, int candidate_hears_current,
+                            int &correction)
+{
+    int difference = current_hears_candidate - candidate_hears_current;
+    if (difference > MAX_LINK_ASYMMETRY_DB || difference < -MAX_LINK_ASYMMETRY_DB) {
+        return false;
+    }
+    correction = difference;
+    return true;
+}
+
 bool candidate_through_siblings(bool backhaul_radio, bool gateway, bool serves_client_ssid)
 {
     return backhaul_radio && gateway && !serves_client_ssid;
