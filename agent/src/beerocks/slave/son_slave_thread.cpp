@@ -379,7 +379,9 @@ bool slave_thread::thread_init()
     LOG_IF(!m_timer_manager, FATAL) << "Unable to create timer manager!";
 
     // Create a timer to run the FSM periodically
-    constexpr auto fsm_timer_period = std::chrono::milliseconds(200);
+    // Its states wait for messages or for timeouts of seconds; once operational
+    // it has nothing to do periodically.
+    constexpr auto fsm_timer_period = std::chrono::milliseconds(500);
     m_fsm_timer = m_timer_manager->add_timer("Agent FSM", fsm_timer_period, fsm_timer_period,
                                              [&](int fd, beerocks::EventLoop &loop) {
                                                  fsm_all();
