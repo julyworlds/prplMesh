@@ -12,6 +12,7 @@
 #include "agent_capabilities.h"
 
 #include <chrono>
+#include <map>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -339,6 +340,39 @@ constexpr int MAX_LINK_ASYMMETRY_DB = 20;
  */
 bool downlink_correction_db(int current_hears_candidate, int candidate_hears_current,
                             int &correction);
+
+/**
+ * Signal between the agents of a mesh, as each measured it: key (listener,
+ * talker), value the dBm at which the listener hears the talker (from the
+ * signal of a backhaul station, or 1905 Receiver Link Metrics).
+ */
+using MeshHearing = std::map<std::pair<std::string, std::string>, int>;
+
+/**
+ * Signal of the link between two agents for roaming thresholds: the weaker
+ * direction when both were measured (a client is not evaluated too early
+ * because one of them transmits louder), else the one measured.
+ */
+bool mesh_pair_link_dbm(const MeshHearing &hearing, const std::string &a, const std::string &b,
+                        int &dbm);
+
+/**
+ * Strongest link of an agent with any other agent (its nearest neighbour).
+ * False if none of its links was measured.
+ */
+bool mesh_strongest_link_dbm(const MeshHearing &hearing, const std::string &agent, int &dbm);
+
+/**
+ * Downlink correction between two agents that may not be linked directly
+ * (extenders in series): the transmit power differences add up along the
+ * shortest path of links measured both ways. False without such a path or
+ * beyond MAX_LINK_ASYMMETRY_DB.
+ *
+ * @param correction how much louder the candidate transmits than the current
+ *        agent (dB), added to the candidate's uplink signal
+ */
+bool mesh_downlink_correction_db(const MeshHearing &hearing, const std::string &current,
+                                 const std::string &candidate, int &correction);
 
 /**
  * Whether cross measured candidates are compared by signal: when preferred,

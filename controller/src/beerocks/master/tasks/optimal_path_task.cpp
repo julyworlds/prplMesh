@@ -8,6 +8,7 @@
 
 #include "optimal_path_task.h"
 #include "../db/db_algo.h"
+#include "../mesh_links.h"
 #include "../son_actions.h"
 
 #include <bcl/beerocks_utils.h>
@@ -47,70 +48,6 @@ using namespace son;
 */
 static constexpr uint8_t RESPONSIVENESS_PRECENT_11K_THRESHOLD = 80;
 
-namespace {
-
-/**
- * The backhaul station of @a talker connected to a backhaul BSS of @a
- * listener: the signal the listener measures for it is how it hears the
- * talker. Found by the talker's interfaces, or as a child of the listener.
- */
-bool hears_backhaul_station(const Agent &listener, const Agent &talker, int &dbm)
-{
-    bool found = false;
-    for (const auto &radio : listener.radios) {
-        for (const auto &bss : radio.second->bsses) {
-            if (!bss.second || !bss.second->backhaul) {
-                continue;
-            }
-            for (const auto &sta_entry : bss.second->connected_stations) {
-                const auto &sta = sta_entry.second;
-                if (!sta || !sta->is_bSta() || !sta->stats_info ||
-                    sta->stats_info->rx_rssi == beerocks::RSSI_INVALID) {
-                    continue;
-                }
-                auto parent = talker.backhaul.parent_agent.lock();
-                bool talkers = talker.interfaces.find(sta_entry.first) != talker.interfaces.end() ||
-                               talker.backhaul.backhaul_interface == sta_entry.first ||
-                               (parent && parent->al_mac == listener.al_mac);
-                if (talkers && (!found || sta->stats_info->rx_rssi > dbm)) {
-                    dbm   = sta->stats_info->rx_rssi;
-                    found = true;
-                }
-            }
-        }
-    }
-    return found;
-}
-
-/** How @a listener hears @a talker: its backhaul station, or 1905 link metrics. */
-bool agent_hears(db &database, const Agent &listener, const Agent &talker, int &dbm)
-{
-    if (hears_backhaul_station(listener, talker, dbm)) {
-        return true;
-    }
-    auto &link_metrics = database.get_link_metric_data_map();
-    auto reporter      = link_metrics.find(listener.al_mac);
-    if (reporter == link_metrics.end()) {
-        return false;
-    }
-    auto neighbor = reporter->second.find(talker.al_mac);
-    if (neighbor == reporter->second.end()) {
-        return false;
-    }
-    bool found = false;
-    for (const auto &link : neighbor->second.receiverLinkMetrics) {
-        int link_dbm;
-        if (son::roaming::link_metric_rssi_dbm(link.link_metric_info.rssi_db,
-                                               listener.is_prplmesh, link_dbm) &&
-            (!found || link_dbm > dbm)) {
-            dbm   = link_dbm;
-            found = true;
-        }
-    }
-    return found;
-}
-
-} // namespace
 
 /////////////// FOR DEBUG ONLY ////////////////
 int optimal_path_task::cli_beacon_request_duration  = -1;
@@ -1924,25 +1861,29 @@ int optimal_path_task::downlink_correction(const std::string &candidate)
     if (!current_agent || !candidate_agent || current_agent == candidate_agent) {
         return 0;
     }
-    int current_hears, candidate_hears, correction;
-    if (!agent_hears(database, *current_agent, *candidate_agent, current_hears) ||
-        !agent_hears(database, *candidate_agent, *current_agent, candidate_hears)) {
-        TASK_LOG(INFO) << "candidate " << candidate << ": no signal between "
-                       << current_agent->al_mac << " and " << candidate_agent->al_mac
-                       << " both ways, compared by uplink signal";
+    auto current_al   = tlvf::mac_to_string(current_agent->al_mac);
+    auto candidate_al = tlvf::mac_to_string(candidate_agent->al_mac);
+    auto links        = collect_mesh_links(database);
+    int correction;
+    if (!son::roaming::mesh_downlink_correction_db(links.hearing, current_al, candidate_al,
+                                                   correction)) {
+        TASK_LOG(INFO) << "candidate " << candidate << ": no plausible signal measured both ways "
+                       << "between " << current_al << " and " << candidate_al
+                       << ", compared by uplink signal";
         return 0;
     }
-    if (!son::roaming::downlink_correction_db(current_hears, candidate_hears, correction)) {
-        TASK_LOG(INFO) << "candidate " << candidate << ": " << current_agent->al_mac
-                       << " hears it at " << current_hears << " dBm and it hears "
-                       << current_agent->al_mac << " at " << candidate_hears
-                       << " dBm, implausible: compared by uplink signal";
-        return 0;
+    auto direct_ab = links.hearing.find({current_al, candidate_al});
+    auto direct_ba = links.hearing.find({candidate_al, current_al});
+    if (direct_ab != links.hearing.end() && direct_ba != links.hearing.end()) {
+        TASK_LOG(INFO) << "candidate " << candidate << ": " << current_al << " hears it at "
+                       << direct_ab->second << " dBm, it hears " << current_al << " at "
+                       << direct_ba->second << " dBm: " << (correction >= 0 ? "+" : "")
+                       << correction << " dB for the signal the client receives";
+    } else {
+        TASK_LOG(INFO) << "candidate " << candidate << ": " << (correction >= 0 ? "+" : "")
+                       << correction << " dB for the signal the client receives, through the "
+                       << "agents between " << current_al << " and " << candidate_al;
     }
-    TASK_LOG(INFO) << "candidate " << candidate << ": " << current_agent->al_mac << " hears it at "
-                   << current_hears << " dBm, it hears " << current_agent->al_mac << " at "
-                   << candidate_hears << " dBm: " << (correction >= 0 ? "+" : "") << correction
-                   << " dB for the signal the client receives";
     return correction;
 }
 
