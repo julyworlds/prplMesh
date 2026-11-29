@@ -7,6 +7,7 @@
  */
 
 #include "db.h"
+#include "station_list.h"
 
 #include <cstdio>
 #include <fstream>
@@ -775,14 +776,19 @@ void db::set_station_bss(std::shared_ptr<Station> station, std::shared_ptr<Agent
     }
     std::shared_ptr<Agent::sRadio::sBss> old_parent = station->get_bss();
     if (old_parent) {
-        old_parent->connected_stations.erase(station->mac);
+        son::take_from_list(old_parent->connected_stations, station);
     }
     station->set_bss(bss);
-    bss->connected_stations.add(station);
+    son::put_in_list(bss->connected_stations, station);
 }
 
 bool db::remove_sta(const sMacAddr &mac)
 {
+    // Out of its BSS list too: a station that comes back is a new object.
+    auto station = m_stations.get(mac);
+    if (station && station->get_bss()) {
+        son::take_from_list(station->get_bss()->connected_stations, station);
+    }
     m_stations.erase(mac);
     return true;
 }
