@@ -181,6 +181,12 @@ set(BEEROCKS_MONITOR_POLLING_RATE_MSEC 250)
 # Platform specific flags
 if (TARGET_PLATFORM STREQUAL "openwrt")
 
+    # The monitor polls the radio and station statistics over nl80211 at this
+    # rate: 250 ms woke each radio's monitor about 30 times a second for
+    # nothing (clients' metrics go to the controller every 15 s), as on the
+    # other production platforms.
+    set(BEEROCKS_MONITOR_POLLING_RATE_MSEC 1000)
+
     option(PRPLMESH_DM_MAPPER "prplMesh DataModel Mapper package enabled" OFF)
     if(PRPLMESH_DM_MAPPER)
         message(STATUS "Enable DM mapper related configuration for Controller and Agent")
