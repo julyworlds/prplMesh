@@ -61,8 +61,9 @@ optimal_path_task::optimal_path_task(db &database_, ieee1905_1::CmduMessageTx &c
                                      int starting_delay_ms_, const std::string &task_name_,
                                      bool below_mesh_threshold_)
     : task(task_name_), database(database_), cmdu_tx(cmdu_tx_), tasks(tasks_), sta_mac(sta_mac_),
-      starting_delay_ms(starting_delay_ms_), m_below_mesh_threshold(below_mesh_threshold_)
+      starting_delay_ms(starting_delay_ms_)
 {
+    m_below_mesh_threshold = below_mesh_threshold_;
 }
 
 void optimal_path_task::work()
