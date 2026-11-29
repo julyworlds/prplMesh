@@ -375,12 +375,16 @@ bool mesh_downlink_correction_db(const MeshHearing &hearing, const std::string &
                                  const std::string &candidate, int &correction);
 
 /**
- * Whether cross measured candidates are compared by signal: when preferred,
- * or when the RSSI at the current access point came from the link metrics,
- * which give no PHY rate of the client to base an estimate on (a Mac at
- * -68 dBm on the router was kept there against -39 dBm at the extender).
+ * Whether candidates are compared by signal rather than estimated PHY rate:
+ * when preferred; when the RSSI at the current access point came from the
+ * link metrics, which give no PHY rate of the client to base an estimate on
+ * (a Mac at -68 dBm on the router was kept there against -39 dBm at the
+ * extender); or when the evaluation started because the client fell below
+ * the mesh threshold, a signal decision (estimated rates saturate: a phone
+ * at -52 dBm on the extender stayed there against -42 dBm at the router).
  */
-bool compare_candidates_by_signal(bool prefer_signal_strength, bool rssi_from_link_metrics);
+bool compare_candidates_by_signal(bool prefer_signal_strength, bool rssi_from_link_metrics,
+                                  bool below_mesh_threshold = false);
 
 /** How a roaming candidate measured from the access point side is compared. */
 enum class eCandidateEstimate {

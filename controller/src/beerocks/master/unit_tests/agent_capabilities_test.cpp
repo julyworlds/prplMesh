@@ -235,6 +235,14 @@ TEST(candidate_estimate, link_metrics_rssi_is_compared_by_signal)
     EXPECT_FALSE(compare_candidates_by_signal(false, false));
 }
 
+TEST(candidate_estimate, below_mesh_threshold_is_compared_by_signal)
+{
+    // Estimated rates saturate: -52 dBm and -42 dBm give the same top rate,
+    // and the bonus of the current AP kept a phone on the extender.
+    EXPECT_TRUE(compare_candidates_by_signal(false, false, true));
+    EXPECT_FALSE(compare_candidates_by_signal(false, false, false));
+}
+
 TEST(candidate_estimate, client_on_a_band_supports_it)
 {
     EXPECT_TRUE(supports_band(false, true)); // Mac on 5 GHz, no capabilities stored

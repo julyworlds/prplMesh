@@ -21,7 +21,8 @@ class optimal_path_task : public task {
 public:
     optimal_path_task(db &database_, ieee1905_1::CmduMessageTx &cmdu_tx_, task_pool &tasks_,
                       const std::string &sta_mac_, int starting_delay_ms_ = 0,
-                      const std::string &task_name_ = std::string("optimal_path"));
+                      const std::string &task_name_ = std::string("optimal_path"),
+                      bool below_mesh_threshold_    = false);
     virtual ~optimal_path_task() {}
     bool handle_ieee1905_1_msg(const sMacAddr &src_mac,
                                ieee1905_1::CmduMessageRx &cmdu_rx) override;
@@ -46,6 +47,10 @@ private:
     bool check_if_sta_can_steer_to_ap(const std::string &ap);
     /** Compare the cross measured candidates by signal rather than PHY rate. */
     bool compare_by_signal();
+    /** Compare the beacon report candidates by signal rather than PHY rate. */
+    bool compare_beacon_reports_by_signal();
+    /** Started because the client fell below the mesh threshold. */
+    bool m_below_mesh_threshold = false;
     /** Channel of the station, or of its access point when not known yet. */
     beerocks::WifiChannel sta_channel();
     /** Signal correction of a candidate for the client's downlink (dB). */
