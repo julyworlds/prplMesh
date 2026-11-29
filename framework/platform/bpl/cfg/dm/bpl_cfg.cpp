@@ -134,6 +134,12 @@ bool cfg_get_roaming_24g_margin(int &margin_db)
     return true;
 }
 
+bool cfg_get_roaming_scan_links(int &mode)
+{
+    mode = 1;
+    return true;
+}
+
 bool cfg_get_agent_roaming_thresholds(std::vector<sAgentRoamingThreshold> &thresholds)
 {
     thresholds.clear();

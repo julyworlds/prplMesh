@@ -7,6 +7,7 @@
  */
 
 #include "controller.h"
+#include "mesh_links.h"
 #include "roaming_policy.h"
 #include "periodic/persistent_data_commit_operation.h"
 #include "periodic/persistent_database_aging.h"
@@ -91,6 +92,7 @@
 #include <tlvf/wfa_map/tlvErrorCode.h>
 #include <tlvf/wfa_map/tlvHigherLayerData.h>
 #include <tlvf/wfa_map/tlvOperatingChannelReport.h>
+#include <tlvf/wfa_map/tlvProfile2ChannelScanRequest.h>
 #include <tlvf/wfa_map/tlvProfile2ApCapability.h>
 #include <tlvf/wfa_map/tlvProfile2ApRadioAdvancedCapabilities.h>
 #include <tlvf/wfa_map/tlvProfile2CacCapabilities.h>
@@ -289,6 +291,7 @@ bool Controller::start()
     m_tasks_timer = m_timer_manager->add_timer(
         "Controller Tasks", tasks_timer_period, tasks_timer_period,
         [&](int fd, beerocks::EventLoop &loop) {
+            request_scan_links();
             // Allow tasks to execute up to 80% of the timer period
             m_task_pool.run_tasks(int(double(tasks_timer_period.count()) * 0.8));
             return true;
@@ -2197,6 +2200,11 @@ bool Controller::handle_cmdu_1905_channel_scan_report(const sMacAddr &src_mac,
         report_done = vs_tlv->report_done();
     }
 
+    if (report_done && m_scan_links_pending.erase(src_mac)) {
+        // Stored results asked for the mesh links, not by the DCS task.
+        LOG(DEBUG) << "Stored channel scan results of " << src_mac << " (mesh links)";
+        return true;
+    }
     if (report_done) {
         LOG(DEBUG) << "Sending RECEIVED_CHANNEL_SCAN_REPORT event to DCS R2 task.";
         dynamic_channel_selection_r2_task::sScanReportEvent new_event = {};
@@ -2208,6 +2216,80 @@ bool Controller::handle_cmdu_1905_channel_scan_report(const sMacAddr &src_mac,
     }
     LOG(DEBUG) << "Report handling is done";
     return true;
+}
+
+void Controller::request_scan_links()
+{
+    auto now = std::chrono::steady_clock::now();
+    if (now < m_scan_links_next_check) {
+        return;
+    }
+    m_scan_links_next_check = now + std::chrono::seconds(30);
+
+    int mode = database.config.roaming_scan_links;
+    if (mode == son::roaming::SCAN_LINKS_OFF) {
+        return;
+    }
+    auto agents = database.get_all_connected_agents();
+    std::set<std::string> names;
+    for (const auto &agent : agents) {
+        names.insert(tlvf::mac_to_string(agent->al_mac));
+    }
+    // The links measured without the scans: do they leave an agent out?
+    auto links = collect_mesh_links(database, false);
+    if (!son::roaming::want_scan_links(mode, names, links.hearing)) {
+        return;
+    }
+
+    for (const auto &agent : agents) {
+        if (agent->profile < wfa_map::tlvProfile2MultiApProfile::eMultiApProfile::MULTIAP_PROFILE_2) {
+            continue; // Channel Scan is a Profile-2 feature
+        }
+        for (const auto &radio_entry : agent->radios) {
+            const auto &ruid = radio_entry.first;
+            auto last        = m_scan_links_requested.find(ruid);
+            if (last != m_scan_links_requested.end() &&
+                now - last->second <
+                    std::chrono::seconds(son::roaming::SCAN_LINKS_REQUEST_INTERVAL_SEC)) {
+                continue;
+            }
+            m_scan_links_requested[ruid] = now;
+
+            // One radio per request: agents answer stored-results requests
+            // with the first radio only. Stored results never take the radio
+            // off its channel.
+            if (!cmdu_tx.create(0, ieee1905_1::eMessageType::CHANNEL_SCAN_REQUEST_MESSAGE)) {
+                LOG(ERROR) << "Failed to create CHANNEL_SCAN_REQUEST_MESSAGE";
+                return;
+            }
+            auto request = cmdu_tx.addClass<wfa_map::tlvProfile2ChannelScanRequest>();
+            if (!request) {
+                LOG(ERROR) << "addClass tlvProfile2ChannelScanRequest failed";
+                return;
+            }
+            request->perform_fresh_scan() = wfa_map::tlvProfile2ChannelScanRequest::
+                ePerformFreshScan::RETURN_STORED_RESULTS_OF_LAST_SUCCESSFUL_SCAN;
+            auto radio = request->create_radio_list();
+            if (!radio) {
+                LOG(ERROR) << "create_radio_list() failed";
+                return;
+            }
+            radio->radio_uid() = ruid;
+            if (!request->add_radio_list(radio)) {
+                LOG(ERROR) << "add_radio_list() failed";
+                return;
+            }
+            if (!send_cmdu_to_broker(cmdu_tx, agent->al_mac, database.get_local_bridge_mac())) {
+                LOG(ERROR) << "Failed to send the stored channel scan results request to "
+                           << agent->al_mac;
+                return;
+            }
+            m_scan_links_pending.insert(agent->al_mac);
+            LOG(INFO) << "Asked radio " << ruid << " of " << agent->al_mac
+                      << " for its stored channel scan results (mesh links)";
+            return;
+        }
+    }
 }
 
 void Controller::set_esp(const std::string &param_name, const sMacAddr &reporting_agent_bssid,

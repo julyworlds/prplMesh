@@ -264,6 +264,8 @@ public:
         bool legacy_client_steering = false;
         /** Extra margin of the 2.4 GHz roaming thresholds (dB). */
         int roaming_24g_margin_db = 6;
+        /** When stored channel scan results are asked for (son::roaming::eScanLinks). */
+        int roaming_scan_links = 1;
     } sDbMasterConfig;
 
     typedef struct {

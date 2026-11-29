@@ -560,6 +560,7 @@ static void fill_master_config(son::db::sDbMasterConfig &master_conf,
 
     beerocks::bpl::cfg_get_legacy_client_steering(master_conf.legacy_client_steering);
     beerocks::bpl::cfg_get_roaming_24g_margin(master_conf.roaming_24g_margin_db);
+    beerocks::bpl::cfg_get_roaming_scan_links(master_conf.roaming_scan_links);
 
     if (!beerocks::bpl::cfg_get_daisy_chaining_disabled(master_conf.daisy_chaining_disabled)) {
         LOG(DEBUG) << "Failed to read daisy_chaining_disabled, setting to default value: "

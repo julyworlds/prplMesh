@@ -13,6 +13,8 @@
 
 #include <bcl/beerocks_defines.h>
 
+#include <set>
+
 namespace son {
 
 class db;
@@ -21,6 +23,8 @@ class db;
 struct sMeshLinks {
     roaming::MeshHearing hearing;
     std::map<std::pair<std::string, std::string>, beerocks::eFreqType> band;
+    /** The links known only from a stored channel scan. */
+    std::set<std::pair<std::string, std::string>> from_scan;
 };
 
 /**
@@ -29,11 +33,13 @@ struct sMeshLinks {
  * - the signal a parent measures for the backhaul station of another agent
  *   connected to its backhaul BSS (Associated STA Link Metrics);
  * - otherwise the RSSI of its 1905 Receiver Link Metrics for that agent
- *   (dBm from prplMesh agents, RCPI from others).
- * Agents without any (a wired backhaul) are missing: their thresholds use the
- * fallback.
+ *   (dBm from prplMesh agents, RCPI from others);
+ * - otherwise, with @a with_scan, the signal of the other agent's BSSs in
+ *   the listener's stored channel scan results (a wired backhaul has no
+ *   link signal; see roaming_scan_links).
+ * Agents without any are missing: their thresholds use the fallback.
  */
-sMeshLinks collect_mesh_links(db &database);
+sMeshLinks collect_mesh_links(db &database, bool with_scan = true);
 
 } // namespace son
 
