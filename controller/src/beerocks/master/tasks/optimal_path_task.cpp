@@ -1111,12 +1111,15 @@ void optimal_path_task::work()
             return;
         }
 
-        // A station of an agent that isn't prplMesh: that agent can't run
-        // the prplMesh measurement (it ignores the request), so take the RSSI
-        // at its current AP from the Associated STA Link Metrics and ask the
-        // prplMesh agents among the candidates to measure it directly.
+        // A station of an agent that isn't prplMesh (it ignores the prplMesh
+        // measurement), or one whose IP is unknown (the host agent answers it
+        // with no signal): take the RSSI at its current AP from the
+        // Associated STA Link Metrics and ask the candidates to measure it
+        // directly.
         auto host_agent = database.get_agent_by_radio_uid(tlvf::mac_from_string(current_hostap));
-        if (host_agent && !host_agent->is_prplmesh) {
+        bool client_ip_known = network_utils::ipv4_from_string(database.get_sta_ipv4(sta_mac)).oct[0] != 0;
+        if (host_agent &&
+            son::roaming::rssi_from_link_metrics(host_agent->is_prplmesh, client_ip_known)) {
             int8_t current_rssi =
                 station->stats_info ? station->stats_info->rx_rssi : int8_t(beerocks::RSSI_INVALID);
             if (current_rssi == beerocks::RSSI_INVALID) {
@@ -1148,8 +1151,9 @@ void optimal_path_task::work()
                 send_rssi_measurement_request(agent->al_mac, sta_mac, client_channel, hostap, id);
                 requested++;
             }
-            TASK_LOG(DEBUG) << sta_mac << " RSSI " << int(current_rssi) << " at " << current_hostap
-                            << ", asked " << requested << " prplMesh AP(s) to measure it";
+            TASK_LOG(INFO) << sta_mac << " RSSI " << int(current_rssi) << " at " << current_hostap
+                           << " (link metrics), asked " << requested
+                           << " other AP(s) to measure it";
             if (!requested) {
                 finish();
                 break;

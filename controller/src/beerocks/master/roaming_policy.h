@@ -294,6 +294,15 @@ constexpr int8_t STANDARD_UNASSOC_PACKETS = 5;
  */
 constexpr int STANDARD_UNASSOC_TIMEOUT_MS = 15000;
 
+/**
+ * Whether the RSSI of a client at its current AP is taken from the Associated
+ * STA Link Metrics, measuring it from the candidates directly, instead of a
+ * synchronised prplMesh measurement. That measurement needs a prplMesh host
+ * and the client's IP address: without the IP, the host agent takes it for a
+ * client of another AP and answers with no signal.
+ */
+bool rssi_from_link_metrics(bool host_is_prplmesh, bool client_ip_known);
+
 /** Steering type of a client steered by disconnecting it (eSteerMethod::DISCONNECT). */
 constexpr const char *STEERING_TYPE_DISCONNECT = " disconnect (no 11v) ";
 constexpr int STEER_MAX_ATTEMPTS = 5;
