@@ -376,7 +376,7 @@ std::shared_ptr<Agent> db::get_agent_by_bssid(const sMacAddr &bssid)
         }
     }
 
-    LOG(ERROR) << "No agent found containing bssid=" << bssid;
+    LOG(DEBUG) << "No agent found containing bssid=" << bssid;
     return {};
 }
 
@@ -422,7 +422,7 @@ std::shared_ptr<Agent::sRadio> db::get_radio_by_backhaul_cap(const sMacAddr &bh_
         }
     }
 
-    LOG(ERROR) << "Radio with Backhaul Station Capability " << bh_sta << " not found";
+    LOG(DEBUG) << "Radio with Backhaul Station Capability " << bh_sta << " not found";
     return {};
 }
 
@@ -6469,7 +6469,7 @@ std::shared_ptr<Agent::sRadio::sBss> db::get_bss(const sMacAddr &bssid, const sM
             }
         }
     }
-    LOG(INFO) << "BSS " << bssid << " not found in db";
+    LOG(DEBUG) << "BSS " << bssid << " not found in db";
     return {};
 }
 
@@ -6477,7 +6477,7 @@ std::shared_ptr<Station> db::get_station(const sMacAddr &mac)
 {
     auto station = m_stations.get(mac);
     if (!station) {
-        LOG(WARNING) << "station " << mac << " not found";
+        LOG(DEBUG) << "station " << mac << " not found";
         return {};
     }
 

@@ -271,7 +271,7 @@ std::ptrdiff_t network_map::fill_bml_station_data(db &database, std::shared_ptr<
 
     tlvf::mac_to_array(station->mac, node->mac);
     if (station->wifi_channel.is_empty()) {
-        LOG(WARNING) << "Station : " << tlvf::mac_to_string(station->mac)
+        LOG(DEBUG) << "Station : " << tlvf::mac_to_string(station->mac)
                      << " has empty wifi channel";
     }
     node->channel                     = station->wifi_channel.get_channel();

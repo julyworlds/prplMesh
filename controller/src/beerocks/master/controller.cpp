@@ -507,11 +507,11 @@ bool Controller::send_cmdu_to_broker(
     return m_broker_client->send_cmdu(cmdu_tx, dst_mac, src_mac, iface_index, iface_type);
 }
 
-void Controller::handle_connected(int fd) { LOG(INFO) << "UDS socket connected, fd = " << fd; }
+void Controller::handle_connected(int fd) { LOG(DEBUG) << "UDS socket connected, fd = " << fd; }
 
 void Controller::handle_disconnected(int fd)
 {
-    LOG(INFO) << "UDS socket disconnected, fd = " << fd;
+    LOG(DEBUG) << "UDS socket disconnected, fd = " << fd;
 
     // Removing the socket only from the vector of socket in the database if exists,
     // not from socket thread.

@@ -213,7 +213,9 @@ bool topology_task::handle_topology_response(const sMacAddr &src_mac,
                 // Search parent/connected agent
                 auto parent_agent = database.get_agent_by_bssid(media_info->network_membership);
                 if (!parent_agent) {
-                    LOG(ERROR) << "Parent agent is not found on database";
+                    LOG(DEBUG) << "Backhaul " << iface_mac << " reports BSS "
+                               << media_info->network_membership
+                               << " as its parent, which is not known";
                     continue;
                 }
 
@@ -1291,7 +1293,7 @@ bool topology_task::handle_topology_notification(const sMacAddr &src_mac,
                                    ? vs_tlv->disconnect_reason()
                                    : (uint16_t)wfa_map::tlvProfile2ReasonCode::UNSPECIFIED_REASON;
         if (!database.notify_sta_disconnection(client_mac_str, reason_code, bssid_str)) {
-            LOG(WARNING) << "Failed to notify disconnection event.";
+            LOG(DEBUG) << "Failed to notify disconnection event.";
         }
 
         // STA only needs to be removed if the BSSID reported in the disconnection event matches

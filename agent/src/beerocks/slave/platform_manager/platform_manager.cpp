@@ -385,7 +385,7 @@ bool PlatformManager::check_wlan_params_changed()
     return any_slave_changed;
 }
 
-void PlatformManager::handle_connected(int fd) { LOG(INFO) << "UDS socket connected, fd = " << fd; }
+void PlatformManager::handle_connected(int fd) { LOG(DEBUG) << "UDS socket connected, fd = " << fd; }
 
 void PlatformManager::handle_disconnected(int fd)
 {
@@ -395,7 +395,8 @@ void PlatformManager::handle_disconnected(int fd)
         m_agent_fd = beerocks::net::FileDescriptor::invalid_descriptor;
         bpl_iface_wlan_params_map.clear();
     } else {
-        LOG(ERROR) << "Unkown socket disconnected! fd = " << fd;
+        // a client such as the BML CLI
+        LOG(DEBUG) << "Socket disconnected, fd = " << fd;
         return;
     }
 }
