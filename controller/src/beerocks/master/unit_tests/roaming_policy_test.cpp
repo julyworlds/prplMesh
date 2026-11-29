@@ -974,3 +974,84 @@ TEST(downlink_correction, implausible_asymmetry_is_ignored)
     EXPECT_FALSE(downlink_correction_db(-30, -60, correction));
     EXPECT_EQ(correction, 7);
 }
+
+// --- Mesh links of several agents (extenders in series) ------------------
+
+namespace {
+// Router R, TP-Link A linked to R, extender B linked to A only.
+MeshHearing chain()
+{
+    MeshHearing h;
+    h[{"R", "A"}] = -48; // R hears A (A's backhaul station)
+    h[{"A", "R"}] = -35; // A hears R (A's Receiver Link Metric, RCPI 150)
+    h[{"A", "B"}] = -60;
+    h[{"B", "A"}] = -56;
+    return h;
+}
+} // namespace
+
+TEST(mesh_links, pair_link_is_the_weaker_direction)
+{
+    int dbm = 0;
+    ASSERT_TRUE(mesh_pair_link_dbm(chain(), "R", "A", dbm));
+    EXPECT_EQ(dbm, -48); // same as from the backhaul station alone
+}
+
+TEST(mesh_links, pair_link_from_one_direction_only)
+{
+    // A parent that doesn't report its child's backhaul station: the child's
+    // link metrics still give the link.
+    MeshHearing h;
+    h[{"B", "A"}] = -56;
+    int dbm       = 0;
+    ASSERT_TRUE(mesh_pair_link_dbm(h, "A", "B", dbm));
+    EXPECT_EQ(dbm, -56);
+    EXPECT_FALSE(mesh_pair_link_dbm(h, "A", "R", dbm));
+}
+
+TEST(mesh_links, middle_extender_uses_its_nearest_neighbour)
+{
+    int dbm = 0;
+    ASSERT_TRUE(mesh_strongest_link_dbm(chain(), "A", dbm));
+    EXPECT_EQ(dbm, -48);
+    ASSERT_TRUE(mesh_strongest_link_dbm(chain(), "B", dbm));
+    EXPECT_EQ(dbm, -60);
+    EXPECT_FALSE(mesh_strongest_link_dbm(chain(), "C", dbm)); // wired: fallback
+}
+
+TEST(mesh_links, direct_correction_matches_the_pair_correction)
+{
+    int correction = 0;
+    ASSERT_TRUE(mesh_downlink_correction_db(chain(), "A", "R", correction));
+    EXPECT_EQ(correction, 13);
+    ASSERT_TRUE(mesh_downlink_correction_db(chain(), "R", "A", correction));
+    EXPECT_EQ(correction, -13);
+}
+
+TEST(mesh_links, correction_adds_up_along_the_chain)
+{
+    // B -> A: A transmits 4 dB louder than B; A -> R: R 13 dB louder than A.
+    int correction = 0;
+    ASSERT_TRUE(mesh_downlink_correction_db(chain(), "B", "R", correction));
+    EXPECT_EQ(correction, 17);
+    ASSERT_TRUE(mesh_downlink_correction_db(chain(), "R", "B", correction));
+    EXPECT_EQ(correction, -17);
+}
+
+TEST(mesh_links, no_correction_without_links_measured_both_ways)
+{
+    auto h = chain();
+    h.erase({"B", "A"});
+    int correction = 7;
+    EXPECT_FALSE(mesh_downlink_correction_db(h, "B", "R", correction));
+    EXPECT_EQ(correction, 7);
+}
+
+TEST(mesh_links, implausible_chain_is_ignored)
+{
+    auto h        = chain();
+    h[{"A", "B"}] = -60;
+    h[{"B", "A"}] = -40; // A 20 dB louder than B: 33 dB with the router
+    int correction = 0;
+    EXPECT_FALSE(mesh_downlink_correction_db(h, "B", "R", correction));
+}

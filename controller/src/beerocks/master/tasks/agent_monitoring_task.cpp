@@ -7,6 +7,7 @@
  */
 
 #include "agent_monitoring_task.h"
+#include "../mesh_links.h"
 #include "../roaming_policy.h"
 #include "../db/db_algo.h"
 #include "../son_actions.h"
@@ -312,53 +313,30 @@ constexpr auto MESH_ROAMING_THRESHOLD_PERIOD  = std::chrono::seconds(15);
 /**
  * Strongest wireless mesh link of an agent, as RSSI (dBm) and band.
  *
- * The backhaul stations (bSTA) connected to a backhaul BSS are the links of
- * other agents (a combined BSS also has clients, which must not count), and
- * the RSSI the parent measures for them is the RSSI of that mesh link. It
- * counts for the parent and for the agent owning the
- * backhaul station (found by its interfaces, or as a child of the parent).
- * This doesn't rely on agent->backhaul, which is inferred as wired for
- * extenders whose WDS link shows up as a bridged LAN neighbour.
+ * Its link with each other agent is what either of them measured (the
+ * signal of a backhaul station, or 1905 Receiver Link Metrics; the weaker
+ * direction when both were): extenders in series each get their nearest
+ * neighbour, also behind a parent that doesn't report its children.
  */
 bool strongest_mesh_link(db &database, const Agent &agent, int &rssi, beerocks::eFreqType &band)
 {
+    auto links = collect_mesh_links(database);
+    auto me    = tlvf::mac_to_string(agent.al_mac);
     bool found = false;
-
-    for (const auto &parent : database.get_all_connected_agents()) {
-        if (!parent) {
+    for (const auto &entry : links.hearing) {
+        const auto &key = entry.first;
+        if (key.first != me && key.second != me) {
             continue;
         }
-        for (const auto &radio : parent->radios) {
-            for (const auto &bss : radio.second->bsses) {
-                if (!bss.second || !bss.second->backhaul) {
-                    continue;
-                }
-                for (const auto &sta_entry : bss.second->connected_stations) {
-                    const auto &sta = sta_entry.second;
-                    if (!sta || !son::roaming::is_mesh_link(true, sta->is_bSta()) ||
-                        !sta->stats_info || sta->stats_info->rx_rssi == beerocks::RSSI_INVALID) {
-                        continue;
-                    }
-
-                    bool involved = parent.get() == &agent;
-                    if (!involved) {
-                        involved = agent.interfaces.find(sta_entry.first) != agent.interfaces.end() ||
-                                   agent.backhaul.backhaul_interface == sta_entry.first ||
-                                   agent.backhaul.parent_agent.lock() == parent;
-                    }
-                    if (!involved) {
-                        continue;
-                    }
-
-                    int link_rssi = sta->stats_info->rx_rssi;
-                    if (!found || link_rssi > rssi) {
-                        rssi  = link_rssi;
-                        band  = radio.second->get_band();
-                        found = true;
-                    }
-                }
-            }
+        const auto &other = key.first == me ? key.second : key.first;
+        int link_rssi;
+        if (!son::roaming::mesh_pair_link_dbm(links.hearing, me, other, link_rssi) ||
+            (found && link_rssi <= rssi)) {
+            continue;
         }
+        rssi  = link_rssi;
+        band  = links.band[key];
+        found = true;
     }
     return found;
 }

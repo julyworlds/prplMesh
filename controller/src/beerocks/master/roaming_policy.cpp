@@ -10,6 +10,8 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <deque>
+#include <set>
 
 namespace son {
 namespace roaming {
@@ -175,6 +177,85 @@ bool downlink_correction_db(int current_hears_candidate, int candidate_hears_cur
     }
     correction = difference;
     return true;
+}
+
+bool mesh_pair_link_dbm(const MeshHearing &hearing, const std::string &a, const std::string &b,
+                        int &dbm)
+{
+    auto ab = hearing.find({a, b});
+    auto ba = hearing.find({b, a});
+    if (ab != hearing.end() && ba != hearing.end()) {
+        dbm = std::min(ab->second, ba->second);
+        return true;
+    }
+    if (ab != hearing.end()) {
+        dbm = ab->second;
+        return true;
+    }
+    if (ba != hearing.end()) {
+        dbm = ba->second;
+        return true;
+    }
+    return false;
+}
+
+bool mesh_strongest_link_dbm(const MeshHearing &hearing, const std::string &agent, int &dbm)
+{
+    std::set<std::string> neighbours;
+    for (const auto &entry : hearing) {
+        if (entry.first.first == agent) {
+            neighbours.insert(entry.first.second);
+        } else if (entry.first.second == agent) {
+            neighbours.insert(entry.first.first);
+        }
+    }
+    bool found = false;
+    for (const auto &neighbour : neighbours) {
+        int link;
+        if (mesh_pair_link_dbm(hearing, agent, neighbour, link) && (!found || link > dbm)) {
+            dbm   = link;
+            found = true;
+        }
+    }
+    return found;
+}
+
+bool mesh_downlink_correction_db(const MeshHearing &hearing, const std::string &current,
+                                 const std::string &candidate, int &correction)
+{
+    if (current == candidate) {
+        correction = 0;
+        return true;
+    }
+    // Breadth first over links measured both ways, keeping each agent's
+    // accumulated difference: hears(previous <- next) - hears(next <- previous).
+    std::map<std::string, int> difference{{current, 0}};
+    std::deque<std::string> queue{current};
+    while (!queue.empty()) {
+        auto agent = queue.front();
+        queue.pop_front();
+        for (const auto &entry : hearing) {
+            if (entry.first.first != agent) {
+                continue;
+            }
+            const auto &next = entry.first.second;
+            auto back        = hearing.find({next, agent});
+            if (back == hearing.end() || difference.count(next)) {
+                continue;
+            }
+            difference[next] = difference[agent] + entry.second - back->second;
+            if (next == candidate) {
+                int total = difference[next];
+                if (total > MAX_LINK_ASYMMETRY_DB || total < -MAX_LINK_ASYMMETRY_DB) {
+                    return false;
+                }
+                correction = total;
+                return true;
+            }
+            queue.push_back(next);
+        }
+    }
+    return false;
 }
 
 bool candidate_through_siblings(bool backhaul_radio, bool gateway, bool serves_client_ssid)
