@@ -548,8 +548,11 @@ void optimal_path_task::work()
                     auto ap_wifi_channel =
                         database.get_radio_wifi_channel(tlvf::mac_from_string(ap_mac));
                     if (ap_wifi_channel.is_empty()) {
-                        LOG(ERROR)
-                            << "empty wifi channel of " << vap_mac << " in DB. skip this iteration";
+                        // An agent that just left (its radio has no channel
+                        // any more): skip it, moving on to the next one.
+                        TASK_LOG(INFO) << "no channel for " << vap_mac << ", not measured";
+                        ++iterator_element_counter;
+                        ++potential_ap_iter;
                         continue;
                     }
                     measurement_request.bssid   = tlvf::mac_from_string(vap_mac);
