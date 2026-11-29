@@ -2664,6 +2664,27 @@ void Controller::suggest_roaming(Station &station, const sMacAddr &bssid,
                            " [roaming suggestion] ", " 11v (BTM) ", false);
 }
 
+/**
+ * A prplMesh control message built in place for a task, in host byte order:
+ * a CMDU serialized and parsed again swaps the id, and the task pool then
+ * finds no task for it.
+ */
+template <class T>
+static std::shared_ptr<beerocks::beerocks_header>
+local_control_message(std::vector<uint8_t> &buffer, uint16_t id, std::shared_ptr<T> &message)
+{
+    auto header = std::make_shared<beerocks::beerocks_header>(buffer.data(), buffer.size(), false);
+    auto action = header->addClass<beerocks_message::cACTION_HEADER>();
+    message     = header->addClass<T>();
+    if (!action || !message) {
+        return nullptr;
+    }
+    action->action()    = beerocks_message::ACTION_CONTROL;
+    action->action_op() = message->get_action_op();
+    action->id()        = id;
+    return header;
+}
+
 void Controller::handle_unassoc_response_for_roaming(const sMacAddr &src_mac,
                                                      ieee1905_1::CmduMessageRx &cmdu_rx)
 {
@@ -2721,27 +2742,17 @@ void Controller::handle_unassoc_response_for_roaming(const sMacAddr &src_mac,
 
         // Hand it to the evaluation as the prplMesh measurement it waits for.
         std::vector<uint8_t> buffer(beerocks::message::MESSAGE_BUFFER_LENGTH);
-        ieee1905_1::CmduMessageTx tx(buffer.data(), buffer.size());
-        auto vs = beerocks::message_com::create_vs_message<
-            beerocks_message::cACTION_CONTROL_CLIENT_RX_RSSI_MEASUREMENT_RESPONSE>(tx,
-                                                                                 pending->second);
-        if (!vs) {
+        std::shared_ptr<beerocks_message::cACTION_CONTROL_CLIENT_RX_RSSI_MEASUREMENT_RESPONSE> vs;
+        auto header = local_control_message(buffer, pending->second, vs);
+        if (!header) {
+            LOG(ERROR) << "Failed building the measurement of " << metrics.sta_mac << " for task "
+                       << pending->second;
             continue;
         }
         vs->params().result.mac = metrics.sta_mac;
         vs->params().rx_rssi    = rssi;
         vs->params().rx_packets = son::roaming::STANDARD_UNASSOC_PACKETS;
-        if (!tx.finalize()) {
-            continue;
-        }
-        ieee1905_1::CmduMessageRx rx(buffer.data(), buffer.size());
-        if (!rx.parse()) {
-            continue;
-        }
-        auto header = beerocks::message_com::parse_intel_vs_message(rx);
-        if (header) {
-            m_task_pool.response_received(radio_mac, header);
-        }
+        m_task_pool.response_received(radio_mac, header);
     }
 }
 
@@ -3420,28 +3431,13 @@ bool Controller::handle_cmdu_1905_beacon_response(const sMacAddr &src_mac,
                   << task_id << ")";
 
         std::vector<uint8_t> buffer(beerocks::message::MESSAGE_BUFFER_LENGTH);
-        ieee1905_1::CmduMessageTx tx(buffer.data(), buffer.size());
-        auto vs = beerocks::message_com::create_vs_message<
-            beerocks_message::cACTION_CONTROL_CLIENT_BEACON_11K_RESPONSE>(tx, task_id);
-        if (!vs) {
+        std::shared_ptr<beerocks_message::cACTION_CONTROL_CLIENT_BEACON_11K_RESPONSE> vs;
+        auto header = local_control_message(buffer, task_id, vs);
+        if (!header) {
             LOG(ERROR) << "Failed building the 11k response for task " << task_id;
             break;
         }
         vs->params() = params;
-        if (!tx.finalize()) {
-            LOG(ERROR) << "Failed finalizing the 11k response for task " << task_id;
-            break;
-        }
-        ieee1905_1::CmduMessageRx rx(buffer.data(), buffer.size());
-        if (!rx.parse()) {
-            LOG(ERROR) << "Failed parsing the 11k response for task " << task_id;
-            break;
-        }
-        auto header = beerocks::message_com::parse_intel_vs_message(rx);
-        if (!header) {
-            LOG(ERROR) << "Failed reading the 11k response header for task " << task_id;
-            break;
-        }
         m_task_pool.response_received(radio_mac, header);
     }
     return true;
