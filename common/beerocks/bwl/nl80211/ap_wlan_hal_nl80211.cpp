@@ -7,6 +7,7 @@
  */
 
 #include "ap_wlan_hal_nl80211.h"
+#include "hostapd_sta_flags.h"
 #include <bcl/beerocks_os_utils.h>
 #include <bcl/beerocks_utils.h>
 #include <bcl/network/network_utils.h>
@@ -1598,8 +1599,8 @@ static void sta_caps_from_rates(const int *supported_rates,
 
 // Parse one hostapd STA-FIRST/STA-NEXT reply block into an association
 // notification. Returns nullptr on malformed input. A station that has not
-// completed association carries no connected_time line; it is reported
-// through @a associated so the caller can skip it but keep iterating.
+// completed its connection (associated and authorized) is reported through
+// @a associated so the caller can skip it but keep iterating.
 static std::shared_ptr<char> parse_sta_block(const std::string &reply, int vap_id, bool radio_5G,
                                              bool &associated, sMacAddr &mac_out)
 {
@@ -1629,7 +1630,7 @@ static std::shared_ptr<char> parse_sta_block(const std::string &reply, int vap_i
         options[line.substr(0, separator)] = line.substr(separator + 1);
     }
 
-    associated = (options.find("connected_time") != options.end());
+    associated = hostapd_sta_connected(options["flags"]);
 
     auto msg_buff = ALLOC_SMART_BUFFER(sizeof(sACTION_APMANAGER_CLIENT_ASSOCIATED_NOTIFICATION));
     auto msg = reinterpret_cast<sACTION_APMANAGER_CLIENT_ASSOCIATED_NOTIFICATION *>(msg_buff.get());
@@ -1854,7 +1855,7 @@ bool ap_wlan_hal_nl80211::generate_connected_clients_events(
                 continue; // seen earlier in this sweep
             }
             if (!associated) {
-                continue; // authenticated but not associated
+                continue; // not associated, or still in its WPA handshake
             }
 
             auto known = m_connected_clients.find(sta_mac);
