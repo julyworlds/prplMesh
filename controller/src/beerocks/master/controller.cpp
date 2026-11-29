@@ -2090,6 +2090,10 @@ bool Controller::handle_cmdu_1905_channel_scan_report(const sMacAddr &src_mac,
     LOG(INFO) << "Report Timestamp: " << ISO_8601_timestamp;
 
     int result_count = 0;
+    // For the requests of the mesh links: what the radio heard, and of it
+    // the BSSs of other agents.
+    int heard_count = 0, scanned_count = 0;
+    std::ostringstream heard_agents;
     for (auto const &result_tlv : cmdu_rx.getClassList<wfa_map::tlvProfile2ChannelScanResult>()) {
 
         /**
@@ -2154,7 +2158,17 @@ bool Controller::handle_cmdu_1905_channel_scan_report(const sMacAddr &src_mac,
 
             auto neighbor = std::get<1>(neighbor_tuple);
             neighbor_vec.push_back(neighbor);
+
+            heard_count++;
+            auto owner = database.get_agent_by_bssid(neighbor.bssid());
+            if (owner && owner->al_mac != src_mac) {
+                heard_agents << " " << neighbor.bssid() << " ("
+                             << int(son::wireless_utils::convert_rssi_from_rcpi(
+                                    neighbor.signal_strength()))
+                             << " dBm)";
+            }
         }
+        scanned_count++;
         if (!database.add_channel_report(result_tlv->radio_uid(), result_tlv->operating_class(),
                                          result_tlv->channel(), neighbor_vec, scan_result.noise(),
                                          scan_result.utilization(), ISO_8601_timestamp,
@@ -2202,7 +2216,10 @@ bool Controller::handle_cmdu_1905_channel_scan_report(const sMacAddr &src_mac,
 
     if (report_done && m_scan_links_pending.erase(src_mac)) {
         // Stored results asked for the mesh links, not by the DCS task.
-        LOG(DEBUG) << "Stored channel scan results of " << src_mac << " (mesh links)";
+        LOG(INFO) << "Stored channel scan results of " << src_mac << ": " << heard_count
+                  << " BSS(s) on " << scanned_count << " scanned channel(s)"
+                  << (heard_agents.str().empty() ? ", none of another agent"
+                                                 : ", of other agents:" + heard_agents.str());
         return true;
     }
     if (report_done) {
