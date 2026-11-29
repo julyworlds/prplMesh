@@ -1268,6 +1268,7 @@ bool ap_wlan_hal_nl80211::sta_unassoc_rssi_measurement(const std::string &mac, i
     // switch channel), in the background, one station at a time.
     constexpr int CAPTURE_MS = 2000;
     if (dbm == beerocks::RSSI_INVALID && chan == get_radio_info().channel &&
+        !m_capture_busy.load() && m_capture_policy.start(CapturePolicy::clock::now()) &&
         !m_capture_busy.exchange(true)) {
         if (m_capture_thread.joinable()) {
             m_capture_thread.join();

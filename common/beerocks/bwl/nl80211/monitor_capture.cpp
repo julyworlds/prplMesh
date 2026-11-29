@@ -7,6 +7,7 @@
  */
 
 #include "monitor_capture.h"
+#include "capture_policy.h"
 #include "radiotap_signal.h"
 
 #include <easylogging++.h>
@@ -18,7 +19,9 @@
 #include <net/if.h>
 #include <netlink/genl/ctrl.h>
 #include <netlink/genl/genl.h>
+#include <fcntl.h>
 #include <poll.h>
+#include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <unistd.h>
@@ -119,6 +122,27 @@ bool monitor_capture_signal(const std::string &ap_iface, const sMacAddr &station
                             int &dbm, int &frames)
 {
     frames = 0;
+
+    // One monitor interface at a time on the device: the radios of a dual
+    // band chip run in different processes. Busy: no measurement, no wait.
+    int lock_fd = open(MONITOR_CAPTURE_LOCK, O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (lock_fd < 0) {
+        LOG(WARNING) << "Failed to open " << MONITOR_CAPTURE_LOCK << ": no measurement";
+        return false;
+    }
+    if (flock(lock_fd, LOCK_EX | LOCK_NB) != 0) {
+        LOG(INFO) << "Another radio is capturing: no measurement";
+        close(lock_fd);
+        return false;
+    }
+    struct LockGuard {
+        int fd;
+        ~LockGuard()
+        {
+            flock(fd, LOCK_UN);
+            close(fd);
+        }
+    } lock_guard{lock_fd};
 
     int wiphy = wiphy_index(ap_iface);
     if (wiphy < 0) {
