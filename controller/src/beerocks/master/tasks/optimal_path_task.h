@@ -44,6 +44,10 @@ protected:
 
 private:
     bool check_if_sta_can_steer_to_ap(const std::string &ap);
+    /** Channel of the station, or of its access point when not known yet. */
+    beerocks::WifiChannel sta_channel();
+    /** The station supports the band: advertised, or connected on it. */
+    bool sta_supports_band(bool is_5ghz);
     /** Standard Unassociated STA Link Metrics Query to a candidate radio of another agent. */
     void send_std_unassoc_query(const std::string &hostap, const std::string &client_mac,
                                 int channel);

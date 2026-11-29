@@ -226,6 +226,13 @@ TEST(candidate_estimate, preferred_signal_compares_normal_signals)
     EXPECT_EQ(candidate_estimate(true, false, true), eCandidateEstimate::SIGNAL);
 }
 
+TEST(candidate_estimate, client_on_a_band_supports_it)
+{
+    EXPECT_TRUE(supports_band(false, true)); // Mac on 5 GHz, no capabilities stored
+    EXPECT_TRUE(supports_band(true, false));
+    EXPECT_FALSE(supports_band(false, false));
+}
+
 TEST(candidate_estimate, phy_rate_unless_below_its_range)
 {
     EXPECT_EQ(candidate_estimate(false, true, false), eCandidateEstimate::PHY_RATE);

@@ -294,6 +294,13 @@ constexpr int8_t STANDARD_UNASSOC_PACKETS = 5;
  */
 constexpr int STANDARD_UNASSOC_TIMEOUT_MS = 15000;
 
+/**
+ * Whether a client supports a band: advertised in its capabilities, or
+ * connected on it (a client whose capabilities were never filled in, a Mac
+ * on 5 GHz, must not lose every 5 GHz candidate).
+ */
+bool supports_band(bool advertised, bool connected_on_band);
+
 /** How a roaming candidate measured from the access point side is compared. */
 enum class eCandidateEstimate {
     /** By the estimated PHY rate. */
