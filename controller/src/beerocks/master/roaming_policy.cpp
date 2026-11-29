@@ -145,6 +145,11 @@ bool standard_unassoc_candidate(bool agent_is_prplmesh, bool advertises_on_chann
            radio_channel == client_channel && learned_usable;
 }
 
+bool supports_band(bool advertised, bool connected_on_band)
+{
+    return advertised || connected_on_band;
+}
+
 eCandidateEstimate candidate_estimate(bool prefer_signal_strength, bool phy_rate_estimated,
                                       bool below_phy_rate_range)
 {

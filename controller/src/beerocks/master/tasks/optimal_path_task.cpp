@@ -687,7 +687,7 @@ void optimal_path_task::work()
 
             auto radio_wifi_channel =
                 database.get_radio_wifi_channel(tlvf::mac_from_string(hostap));
-            auto sta_wifi_channel = database.get_sta_wifi_channel(sta_mac);
+            auto sta_wifi_channel = sta_channel();
             if (radio_wifi_channel.is_empty() || sta_wifi_channel.is_empty()) {
                 LOG(WARNING) << "empty wifi channel of " << hostap << " in DB. skip this iteration";
                 continue;
@@ -976,7 +976,7 @@ void optimal_path_task::work()
                          return (children_agents.find(agent->al_mac) == children_agents.end());
                      });
 
-        auto sta_wifi_channel = database.get_sta_wifi_channel(sta_mac);
+        auto sta_wifi_channel = sta_channel();
         if (sta_wifi_channel.is_empty()) {
             LOG(WARNING) << "empty wifi channel of " << sta_mac << " in DB";
         }
@@ -1130,7 +1130,7 @@ void optimal_path_task::work()
             }
             station->set_cross_rx_rssi(current_hostap, current_rssi, 1);
 
-            int client_channel = database.get_sta_wifi_channel(sta_mac).get_channel();
+            int client_channel = sta_channel().get_channel();
             int requested      = 0;
             for (auto &hostap : hostaps) {
                 if (m_std_unassoc_hostaps.count(hostap)) {
@@ -1480,7 +1480,7 @@ void optimal_path_task::work()
             auto radio_mac = tlvf::mac_from_string(hostap);
 
             auto radio_wifi_channel = database.get_radio_wifi_channel(radio_mac);
-            auto sta_wifi_channel   = database.get_sta_wifi_channel(sta_mac);
+            auto sta_wifi_channel   = sta_channel();
             if (radio_wifi_channel.is_empty() || sta_wifi_channel.is_empty()) {
                 LOG(WARNING) << "empty wifi channel of " << hostap << " in DB. skip this iteration";
                 continue;
@@ -1494,8 +1494,7 @@ void optimal_path_task::work()
             auto skip_estimation  = false; // initialise for each HostAP candidate
             hostap_params.is_5ghz = database.is_radio_5ghz(radio_mac);
 
-            if ((hostap_params.is_5ghz && !database.get_sta_5ghz_support(sta_mac)) ||
-                (!hostap_params.is_5ghz && !database.get_sta_24ghz_support(sta_mac))) {
+            if (!sta_supports_band(hostap_params.is_5ghz)) {
                 TASK_LOG(DEBUG) << "AP candidate and STA must support same band | SKIP " << hostap;
                 continue;
             }
@@ -1823,6 +1822,26 @@ void optimal_path_task::work()
     }
 }
 
+beerocks::WifiChannel optimal_path_task::sta_channel()
+{
+    auto channel = database.get_sta_wifi_channel(sta_mac);
+    if (channel.is_empty() && !current_hostap.empty()) {
+        // Connected before its access point's channel was known (right
+        // after a restart): that channel is the station's.
+        channel = database.get_radio_wifi_channel(tlvf::mac_from_string(current_hostap));
+    }
+    return channel;
+}
+
+bool optimal_path_task::sta_supports_band(bool is_5ghz)
+{
+    auto channel  = sta_channel();
+    bool on_5ghz  = !channel.is_empty() && channel.get_freq_type() == eFreqType::FREQ_5G;
+    bool on_24ghz = !channel.is_empty() && channel.get_freq_type() == eFreqType::FREQ_24G;
+    return is_5ghz ? son::roaming::supports_band(database.get_sta_5ghz_support(sta_mac), on_5ghz)
+                   : son::roaming::supports_band(database.get_sta_24ghz_support(sta_mac), on_24ghz);
+}
+
 bool optimal_path_task::check_if_sta_can_steer_to_ap(const std::string &ap_mac)
 {
     bool hostap_is_5ghz = database.is_radio_5ghz(tlvf::mac_from_string(ap_mac));
@@ -1832,8 +1851,7 @@ bool optimal_path_task::check_if_sta_can_steer_to_ap(const std::string &ap_mac)
                << "5GHz: " << database.get_sta_5ghz_support(sta_mac) << std::endl
                << "6GHz: " << database.get_sta_6ghz_support(sta_mac) << std::endl;
 
-    if ((hostap_is_5ghz && !database.get_sta_5ghz_support(sta_mac)) ||
-        (!hostap_is_5ghz && !database.get_sta_24ghz_support(sta_mac)) ||
+    if (!sta_supports_band(hostap_is_5ghz) ||
         (!database.settings_client_band_steering() && (sta_is_5ghz != hostap_is_5ghz))) {
         TASK_LOG(DEBUG) << "sta " << sta_mac << " cannot steer to hostap " << ap_mac << std::endl
                         << "  hostap_is_5ghz = " << hostap_is_5ghz << std::endl
