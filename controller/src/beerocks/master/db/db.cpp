@@ -338,7 +338,7 @@ std::shared_ptr<Agent> db::get_agent(const sMacAddr &al_mac)
 {
     auto agent = m_agents.get(al_mac);
     if (!agent) {
-        LOG(ERROR) << "Could not find Agent: " << al_mac << " in m_agents";
+        LOG(DEBUG) << "Could not find Agent: " << al_mac << " in m_agents";
     }
 
     return agent;
@@ -8524,7 +8524,7 @@ bool db::dm_clear_sta_stats(const sMacAddr &sta_mac)
 bool db::dm_remove_sta(Station &station)
 {
     if (station.dm_path.empty()) {
-        LOG(INFO) << "Station dm_path is already empty";
+        LOG(DEBUG) << "Station dm_path is already empty";
         return true;
     }
     auto instance = get_dm_index_from_path(station.dm_path);

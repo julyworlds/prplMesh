@@ -1377,7 +1377,7 @@ bool ieee1905_task::handle_link_metric_response(const sMacAddr &src_mac,
     auto get_or_create_link = [&](const sMacAddr &rc_if_mac, const sRef &link_ref) -> sLink * {
         auto iface_it = db_al.interfaces.find(rc_if_mac);
         if (iface_it == db_al.interfaces.end()) {
-            LOG(WARNING) << "Link metric on unknown interface " << rc_if_mac << ", skipping";
+            LOG(DEBUG) << "Link metric on unknown interface " << rc_if_mac << ", skipping";
             return nullptr;
         }
 

@@ -512,7 +512,7 @@ void BackhaulManager::handle_duplicate_cmdu_notification(
     const auto first_iface     = classify_loop_iface(notification.first_iface_index);
     const auto duplicate_iface = classify_loop_iface(notification.duplicate_iface_index);
 
-    LOG(WARNING) << "Duplicate 1905 CMDU notification: first_iface_index="
+    LOG(DEBUG) << "Duplicate 1905 CMDU notification: first_iface_index="
                  << notification.first_iface_index
                  << ", first_iface_name=" << first_iface.iface_name
                  << ", first_iface_type=" << loop_iface_type_to_string(first_iface.iface_type)

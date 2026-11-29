@@ -324,7 +324,7 @@ bool topology_task::handle_topology_response(const sMacAddr &src_mac,
     bml_task::topology_response_update_event new_bml_event;
     new_bml_event.al_mac = al_mac;
     for (const auto &radio_elm : agent->radios) {
-        LOG(INFO) << "Added radio " << radio_elm.first << " to the BML event.";
+        LOG(DEBUG) << "Added radio " << radio_elm.first << " to the BML event.";
         new_bml_event.radio_interfaces.push_back(radio_elm.first);
     }
     tasks.push_event(database.get_bml_task_id(), bml_task::TOPOLOGY_RESPONSE_UPDATE,

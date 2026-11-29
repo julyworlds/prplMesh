@@ -234,7 +234,7 @@ bool socket_thread::verify_cmdu(message::sUdsHeader *uds_header)
                 }
 
             } else {
-                THREAD_LOG(INFO) << "Not an Intel vendor specific message!";
+                THREAD_LOG(DEBUG) << "Not an Intel vendor specific message!";
             }
 
             // cancel the swap we did

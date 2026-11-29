@@ -114,7 +114,7 @@ void network_map::send_bml_network_map_message(db &database, int fd,
             for (const auto &bss : radio.second->bsses) {
                 for (const auto &station_pair : bss.second->connected_stations) {
                     const auto &station = station_pair.second;
-                    LOG(ERROR) << "Handling station " << station->mac;
+                    LOG(DEBUG) << "Handling station " << station->mac;
                     if (station->state != beerocks::STATE_CONNECTED) {
                         LOG(ERROR) << "STA: " << station->mac << " not connected!";
                         continue;
