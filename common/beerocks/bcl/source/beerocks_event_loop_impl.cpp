@@ -70,7 +70,7 @@ bool EventLoopImpl::register_handlers(int fd, const EventLoop::EventHandlers &ha
         return false;
     }
 
-    LOG(INFO) << "Register handlers for FD (" << fd << ")" << get_fd_name_print(handlers.name);
+    LOG(DEBUG) << "Register handlers for FD (" << fd << ")" << get_fd_name_print(handlers.name);
 
     // Helper lambda function for adding a fd to the poll, and register for the following
     // events:
@@ -138,7 +138,7 @@ bool EventLoopImpl::remove_handlers(int fd)
 
         error = true;
     }
-    LOG(INFO) << "Removed handlers for FD (" << fd << ")" << get_fd_name_print(it->second.name);
+    LOG(DEBUG) << "Removed handlers for FD (" << fd << ")" << get_fd_name_print(it->second.name);
 
     // Erase the file descriptor from the map
     m_fd_to_event_handlers.erase(fd);
