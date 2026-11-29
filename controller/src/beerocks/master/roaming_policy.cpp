@@ -145,6 +145,18 @@ bool standard_unassoc_candidate(bool agent_is_prplmesh, bool advertises_on_chann
            radio_channel == client_channel && learned_usable;
 }
 
+eCandidateEstimate candidate_estimate(bool prefer_signal_strength, bool phy_rate_estimated,
+                                      bool below_phy_rate_range)
+{
+    if (!prefer_signal_strength && phy_rate_estimated) {
+        return eCandidateEstimate::PHY_RATE;
+    }
+    if (prefer_signal_strength || below_phy_rate_range) {
+        return eCandidateEstimate::SIGNAL;
+    }
+    return eCandidateEstimate::SKIP;
+}
+
 bool rssi_from_link_metrics(bool host_is_prplmesh, bool client_ip_known)
 {
     return !host_is_prplmesh || !client_ip_known;

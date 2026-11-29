@@ -217,6 +217,22 @@ TEST(standard_unassoc, client_without_ip_is_measured_from_link_metrics)
     EXPECT_FALSE(rssi_from_link_metrics(true, true)); // synchronised measurement
 }
 
+TEST(candidate_estimate, preferred_signal_compares_normal_signals)
+{
+    // Mac on the router at -67 dBm, heard by the extender at -40 dBm: both
+    // estimate a PHY rate fine, and with the signal preferred both must
+    // still be compared (they were skipped, and nothing was ever chosen).
+    EXPECT_EQ(candidate_estimate(true, true, false), eCandidateEstimate::SIGNAL);
+    EXPECT_EQ(candidate_estimate(true, false, true), eCandidateEstimate::SIGNAL);
+}
+
+TEST(candidate_estimate, phy_rate_unless_below_its_range)
+{
+    EXPECT_EQ(candidate_estimate(false, true, false), eCandidateEstimate::PHY_RATE);
+    EXPECT_EQ(candidate_estimate(false, false, true), eCandidateEstimate::SIGNAL);
+    EXPECT_EQ(candidate_estimate(false, false, false), eCandidateEstimate::SKIP);
+}
+
 TEST(standard_unassoc, radio_answering_empty_is_dropped_then_retried)
 {
     // RE500X 5 GHz: advertised, but the driver has no signal for probes.

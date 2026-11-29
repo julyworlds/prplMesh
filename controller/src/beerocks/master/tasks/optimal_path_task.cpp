@@ -1586,8 +1586,11 @@ void optimal_path_task::work()
 
             // Check if estimated UL phyrate is below table range and switch to
             // signal-strength-estimation if allowed. Otherwise continue with phyrate estimation.
-            if (!database.settings_client_optimal_path_roaming_prefer_signal_strength() &&
-                (current_ul_params.status == son::wireless_utils::ESTIMATION_SUCCESS)) {
+            auto estimate = son::roaming::candidate_estimate(
+                database.settings_client_optimal_path_roaming_prefer_signal_strength(),
+                current_ul_params.status == son::wireless_utils::ESTIMATION_SUCCESS,
+                current_ul_params.status == son::wireless_utils::ESTIMATION_FAILURE_BELOW_RANGE);
+            if (estimate == son::roaming::eCandidateEstimate::PHY_RATE) {
 
                 TASK_LOG(DEBUG) << "Stay with phyrate-estimation method";
 
@@ -1648,8 +1651,7 @@ void optimal_path_task::work()
                             << " [Mbps]"
                             << " weighted_phy_rate=" << (weighted_phy_rate / (1024.0 * 1024.0))
                             << " [Mbps]");
-            } else if (current_ul_params.status ==
-                       son::wireless_utils::ESTIMATION_FAILURE_BELOW_RANGE) {
+            } else if (estimate == son::roaming::eCandidateEstimate::SIGNAL) {
                 TASK_LOG(DEBUG) << "Switch to signal-strength-estimation method";
 
                 all_hostaps_below_cutoff = false;
@@ -1718,9 +1720,10 @@ void optimal_path_task::work()
             database.get_bss_by_ssid(tlvf::mac_from_string(chosen_hostap), current_hostap_ssid);
 
         if (chosen_hostap.empty() || (chosen_hostap == current_hostap) || chosen_bssid.empty()) {
-            LOG_CLI(DEBUG, "optimal_path_task:" << std::endl
-                                                << "   could not find a better path for sta "
-                                                << sta_mac << std::endl);
+            TASK_LOG(INFO) << "no better access point for " << sta_mac << " than "
+                           << current_hostap << " (best 5 GHz " << best_ul_rssi_hostap_5g << " "
+                           << best_ul_rssi_5g << " dBm, 2.4 GHz " << best_ul_rssi_hostap_2g << " "
+                           << best_ul_rssi_2g << " dBm, current with hysteresis)";
             database.dm_uint64_param_one_up(station->dm_path + ".MultiAPSTA.SteeringSummaryStats",
                                             "NoCandidateAPFailures");
             database.dm_uint64_param_one_up(DATAELEMENTS_ROOT_DM
