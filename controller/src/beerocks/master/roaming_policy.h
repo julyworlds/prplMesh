@@ -363,6 +363,20 @@ bool mesh_pair_link_dbm(const MeshHearing &hearing, const std::string &a, const 
  */
 bool mesh_strongest_link_dbm(const MeshHearing &hearing, const std::string &agent, int &dbm);
 
+/**
+ * Clients of agents that don't report departures (no Client Association
+ * Event, e.g. a TP-Link extender) stay "connected" after leaving. One the
+ * agent stops listing in its link metrics for this long is checked by asking
+ * the agent for its topology (its client list); at most one query per agent
+ * this often.
+ */
+constexpr int SILENT_STATION_SEC        = 180;
+constexpr int SILENT_STATION_QUERY_SEC  = 120;
+
+/** Whether a client may have left without its agent saying so. */
+bool station_may_have_left(bool agent_reports_departures, bool agent_reports_link_metrics,
+                           int silent_sec);
+
 /** A BSS a radio heard in a channel scan and its signal (dBm). */
 struct ScanNeighbor {
     std::string bssid;

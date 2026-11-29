@@ -1160,3 +1160,24 @@ TEST(scan_links, scan_link_feeds_the_threshold_like_any_link)
     link.margin_percent = 10;
     EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(link)), -64);
 }
+
+// Clients that left an agent that doesn't report departures.
+
+TEST(silent_station, checked_after_three_minutes_without_reports)
+{
+    // TP-Link: no departures, reports link metrics
+    EXPECT_FALSE(station_may_have_left(false, true, 30));
+    EXPECT_FALSE(station_may_have_left(false, true, SILENT_STATION_SEC - 1));
+    EXPECT_TRUE(station_may_have_left(false, true, SILENT_STATION_SEC));
+    EXPECT_TRUE(station_may_have_left(false, true, 3600));
+}
+
+TEST(silent_station, agents_reporting_departures_need_no_check)
+{
+    EXPECT_FALSE(station_may_have_left(true, true, 3600));
+}
+
+TEST(silent_station, agents_without_link_metrics_give_no_silence)
+{
+    EXPECT_FALSE(station_may_have_left(false, false, 3600));
+}

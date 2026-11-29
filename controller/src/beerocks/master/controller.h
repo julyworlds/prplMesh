@@ -354,6 +354,21 @@ private:
     std::chrono::steady_clock::time_point m_scan_links_next_check;
 
     /**
+     * @brief Asks agents that don't report departures for their client list
+     * when one of their clients stopped appearing in their link metrics.
+     */
+    void check_silent_stations();
+
+    /** Last time each station appeared in the link metrics of its agent. */
+    std::unordered_map<sMacAddr, std::chrono::steady_clock::time_point> m_station_last_reported;
+    /** Agents that have reported link metrics of their stations. */
+    std::unordered_set<sMacAddr> m_agents_reporting_stations;
+    /** Last topology query to each agent for a silent station. */
+    std::unordered_map<sMacAddr, std::chrono::steady_clock::time_point> m_silent_query_sent;
+    /** Next time the stations are looked at. */
+    std::chrono::steady_clock::time_point m_silent_next_check;
+
+    /**
      * @brief Handles the client-connected event in the CMDU server.
      *
      * @param fd File descriptor of the socket that got connected.

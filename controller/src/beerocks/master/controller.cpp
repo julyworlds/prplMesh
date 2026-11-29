@@ -292,6 +292,7 @@ bool Controller::start()
         "Controller Tasks", tasks_timer_period, tasks_timer_period,
         [&](int fd, beerocks::EventLoop &loop) {
             request_scan_links();
+            check_silent_stations();
             // Allow tasks to execute up to 80% of the timer period
             m_task_pool.run_tasks(int(double(tasks_timer_period.count()) * 0.8));
             return true;
@@ -2235,6 +2236,62 @@ bool Controller::handle_cmdu_1905_channel_scan_report(const sMacAddr &src_mac,
     return true;
 }
 
+void Controller::check_silent_stations()
+{
+    auto now = std::chrono::steady_clock::now();
+    if (now < m_silent_next_check) {
+        return;
+    }
+    m_silent_next_check = now + std::chrono::seconds(30);
+
+    for (const auto &entry : database.m_stations) {
+        const auto &station = entry.second;
+        if (!station || station->is_bSta()) {
+            continue;
+        }
+        auto bss = station->get_bss();
+        if (!bss) {
+            continue;
+        }
+        auto agent = database.get_agent_by_bssid(bss->bssid);
+        if (!agent) {
+            continue;
+        }
+        // Connected since the last check, or never reported: start counting.
+        auto last = m_station_last_reported.find(entry.first);
+        if (last == m_station_last_reported.end()) {
+            m_station_last_reported[entry.first] = now;
+            continue;
+        }
+        int silent = int(std::chrono::duration_cast<std::chrono::seconds>(now - last->second).count());
+        if (!son::roaming::station_may_have_left(agent->is_prplmesh,
+                                                 m_agents_reporting_stations.count(agent->al_mac),
+                                                 silent)) {
+            continue;
+        }
+        auto sent = m_silent_query_sent.find(agent->al_mac);
+        if (sent != m_silent_query_sent.end() &&
+            now - sent->second < std::chrono::seconds(son::roaming::SILENT_STATION_QUERY_SEC)) {
+            continue;
+        }
+        // Its client list says whether it is still there (the topology
+        // response removes it otherwise). Wait as long again before asking.
+        LOG(INFO) << "Station " << entry.first << " not reported by " << agent->al_mac << " for "
+                  << silent << " s: asking for its client list";
+        son_actions::send_topology_query_msg(agent->al_mac, cmdu_tx, database);
+        m_silent_query_sent[agent->al_mac]   = now;
+        m_station_last_reported[entry.first] = now;
+    }
+    // Forget stations that are gone.
+    for (auto it = m_station_last_reported.begin(); it != m_station_last_reported.end();) {
+        if (!database.get_station(it->first)) {
+            it = m_station_last_reported.erase(it);
+        } else {
+            ++it;
+        }
+    }
+}
+
 void Controller::request_scan_links()
 {
     auto now = std::chrono::steady_clock::now();
@@ -2550,6 +2607,10 @@ bool Controller::handle_tlv_associated_sta_link_metrics(const sMacAddr &src_mac,
         }
 
         auto bssid_info = std::get<1>(response_list);
+
+        // The agent still lists it (see check_silent_stations).
+        m_station_last_reported[sta_link_metric->sta_mac()] = std::chrono::steady_clock::now();
+        m_agents_reporting_stations.insert(src_mac);
 
         // A station the agent reports but the controller doesn't know, or
         // knows on another BSS where it is no longer connected (its
