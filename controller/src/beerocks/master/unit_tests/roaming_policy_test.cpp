@@ -377,13 +377,27 @@ TEST(steering_request, prplmesh_agents_get_the_configured_timer)
 
 // --- Roaming threshold ---------------------------------------------------
 
-TEST(mesh_threshold, wireless_link_plus_margin)
+TEST(mesh_threshold, wireless_link_minus_ten_percent)
 {
+    // Evaluated once clearly past the other agent: the link at -51 dBm, the
+    // client below -56 dBm.
     sMeshLink l;
     l.have_link        = true;
     l.link_rssi_dbm    = -51;
     l.connected_agents = 2;
-    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -47);
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -56);
+}
+
+TEST(mesh_threshold, margin_follows_the_hysteresis_setting)
+{
+    sMeshLink l;
+    l.have_link        = true;
+    l.link_rssi_dbm    = -50;
+    l.connected_agents = 2;
+    l.margin_percent   = 20;
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -60);
+    l.margin_percent = 0;
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -50);
 }
 
 TEST(mesh_threshold, band_adjusted_on_24ghz)
@@ -393,7 +407,7 @@ TEST(mesh_threshold, band_adjusted_on_24ghz)
     l.link_rssi_dbm    = -51;
     l.radio_is_24g     = true;
     l.connected_agents = 2;
-    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -39);
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -48);
 }
 
 TEST(mesh_threshold, floored_for_a_weak_link)
@@ -508,7 +522,7 @@ TEST(mesh_link_rssi, jumpy_samples_of_a_steady_link_do_not_resend_the_policy)
     // The first sample, then at most one correction while the average settles.
     EXPECT_LE(updates, 2);
     EXPECT_LE(last, 8);
-    EXPECT_NEAR(rcpi_to_dbm(sent), -48 + MESH_ROAMING_MARGIN_DB, 2); // average link + margin
+    EXPECT_NEAR(rcpi_to_dbm(sent), -48 - 5, 2); // average link - 10 %
 }
 
 TEST(mesh_link_rssi, a_lasting_change_is_followed)
@@ -561,13 +575,13 @@ TEST(manual_threshold, only_24ghz_set_keeps_5ghz_automatic)
 {
     auto l           = measured_link(false);
     l.manual_24g_dbm = -70;
-    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -47);
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -56);
 }
 
 TEST(manual_threshold, not_set_is_automatic)
 {
-    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(measured_link(false))), -47);
-    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(measured_link(true))), -39);
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(measured_link(false))), -56);
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(measured_link(true))), -48);
 }
 
 TEST(manual_threshold, applies_without_a_measured_link)

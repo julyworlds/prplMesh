@@ -432,20 +432,24 @@ struct sMeshLink {
      */
     int manual_dbm     = 0;
     int manual_24g_dbm = 0;
+    /** roaming_hysteresis_percent_bonus: how far past the link a client must be. */
+    int margin_percent = 10;
 };
 
-constexpr int MESH_ROAMING_MARGIN_DB         = 4;
-constexpr int MESH_ROAMING_THRESHOLD_MIN_DBM = -80;
-constexpr int MESH_ROAMING_FALLBACK_LINK_DBM = -69;
+constexpr int MESH_ROAMING_THRESHOLD_MIN_DBM      = -80;
+constexpr int MESH_ROAMING_FALLBACK_THRESHOLD_DBM = -65;
 
 /**
  * Roaming threshold of a radio (RCPI), 0 if none.
  *
- * The RSSI at which the agent hears its nearest mesh agent plus a margin: a
- * client weaker than that is probably closer to another agent. 2.4 GHz is
- * band adjusted, floored, and without a wireless link (wired backhaul) the
- * configured value or a fallback is used. A threshold set by hand for the
- * agent replaces all of that.
+ * A client the agent hears as weakly as its nearest mesh agent is about as
+ * far away as that agent; it is evaluated once it is clearly past that point,
+ * well into the other agent's area: the RSSI of the mesh link minus
+ * margin_percent of it (the hysteresis the decision itself gives the current
+ * access point), -55 dBm for a link at -50 dBm. 2.4 GHz is band adjusted,
+ * floored, and without a wireless link (wired backhaul) the configured value
+ * or a fallback is used. A threshold set by hand for the agent replaces all
+ * of that.
  */
 uint8_t mesh_threshold_rcpi(const sMeshLink &link);
 
