@@ -294,6 +294,25 @@ constexpr int8_t STANDARD_UNASSOC_PACKETS = 5;
  */
 constexpr int STANDARD_UNASSOC_TIMEOUT_MS = 15000;
 
+/** How a roaming candidate measured from the access point side is compared. */
+enum class eCandidateEstimate {
+    /** By the estimated PHY rate. */
+    PHY_RATE,
+    /** By the signal (uplink RSSI). */
+    SIGNAL,
+    /** Not at all: no usable estimate. */
+    SKIP,
+};
+
+/**
+ * The PHY rate comparison needs a successful estimate and isn't preferred;
+ * the signal comparison is used when preferred (optimal_path_prefer_signal_
+ * strength) or when the signal is below the PHY rate table. A preferred
+ * signal comparison must not depend on the PHY rate estimate failing.
+ */
+eCandidateEstimate candidate_estimate(bool prefer_signal_strength, bool phy_rate_estimated,
+                                      bool below_phy_rate_range);
+
 /**
  * Whether the RSSI of a client at its current AP is taken from the Associated
  * STA Link Metrics, measuring it from the candidates directly, instead of a
