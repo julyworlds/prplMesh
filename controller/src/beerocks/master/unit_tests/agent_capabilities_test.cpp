@@ -226,6 +226,15 @@ TEST(candidate_estimate, preferred_signal_compares_normal_signals)
     EXPECT_EQ(candidate_estimate(true, false, true), eCandidateEstimate::SIGNAL);
 }
 
+TEST(candidate_estimate, link_metrics_rssi_is_compared_by_signal)
+{
+    // The preference was off (overridden by the data model) and the Mac's
+    // PHY rate unknown: compare by signal anyway.
+    EXPECT_TRUE(compare_candidates_by_signal(false, true));
+    EXPECT_TRUE(compare_candidates_by_signal(true, false));
+    EXPECT_FALSE(compare_candidates_by_signal(false, false));
+}
+
 TEST(candidate_estimate, client_on_a_band_supports_it)
 {
     EXPECT_TRUE(supports_band(false, true)); // Mac on 5 GHz, no capabilities stored
