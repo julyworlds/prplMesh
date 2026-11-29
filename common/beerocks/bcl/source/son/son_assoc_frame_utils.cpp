@@ -35,13 +35,20 @@ bool assoc_frame_utils::get_station_capabilities_from_assoc_field<>(
     if (!suppChans) {
         return false;
     }
-    size_t idx       = 0;
-    auto findChanSet = suppChans->supported_channel_sets(idx);
-    while (std::get<0>(findChanSet)) {
-        auto freqType = wireless_utils::which_freq(std::get<1>(findChanSet).first_ch_num);
-        sta_caps.band_2g_capable = (freqType == beerocks::eFreqType::FREQ_24G);
-        sta_caps.band_5g_capable = (freqType == beerocks::eFreqType::FREQ_5G);
-        findChanSet              = suppChans->supported_channel_sets(++idx);
+    // A station lists one set per band it supports: each set adds its band.
+    const size_t count = suppChans->supported_channel_sets_length() /
+                         sizeof(assoc_frame::cSupportedChannels::sSupportedChannelsSet);
+    for (size_t idx = 0; idx < count; idx++) {
+        auto channel_set = suppChans->supported_channel_sets(idx);
+        if (!std::get<0>(channel_set)) {
+            break;
+        }
+        auto freqType = wireless_utils::which_freq(std::get<1>(channel_set).first_ch_num);
+        if (freqType == beerocks::eFreqType::FREQ_24G) {
+            sta_caps.band_2g_capable = true;
+        } else if (freqType == beerocks::eFreqType::FREQ_5G) {
+            sta_caps.band_5g_capable = true;
+        }
     }
     return true;
 }
