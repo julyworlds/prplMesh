@@ -44,6 +44,8 @@ protected:
 
 private:
     bool check_if_sta_can_steer_to_ap(const std::string &ap);
+    /** Compare the cross measured candidates by signal rather than PHY rate. */
+    bool compare_by_signal();
     /** Channel of the station, or of its access point when not known yet. */
     beerocks::WifiChannel sta_channel();
     /** The station supports the band: advertised, or connected on it. */
@@ -133,6 +135,8 @@ private:
     std::set<std::string> m_std_unassoc_hostaps;
     /** Of those, already asked in this evaluation (the query isn't repeated). */
     std::set<std::string> m_std_unassoc_asked;
+    /** The RSSI at the current AP came from the link metrics (no PHY rate measured). */
+    bool m_rssi_from_link_metrics = false;
     int calculate_measurement_delay_count = 0;
     /** Beacon report mode for this station (son::roaming::BEACON_MODE_*). */
     uint8_t m_beacon_mode = 1;

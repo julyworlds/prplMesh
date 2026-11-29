@@ -301,6 +301,14 @@ constexpr int STANDARD_UNASSOC_TIMEOUT_MS = 15000;
  */
 bool supports_band(bool advertised, bool connected_on_band);
 
+/**
+ * Whether cross measured candidates are compared by signal: when preferred,
+ * or when the RSSI at the current access point came from the link metrics,
+ * which give no PHY rate of the client to base an estimate on (a Mac at
+ * -68 dBm on the router was kept there against -39 dBm at the extender).
+ */
+bool compare_candidates_by_signal(bool prefer_signal_strength, bool rssi_from_link_metrics);
+
 /** How a roaming candidate measured from the access point side is compared. */
 enum class eCandidateEstimate {
     /** By the estimated PHY rate. */

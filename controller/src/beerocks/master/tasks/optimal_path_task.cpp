@@ -1129,6 +1129,7 @@ void optimal_path_task::work()
                 break;
             }
             station->set_cross_rx_rssi(current_hostap, current_rssi, 1);
+            m_rssi_from_link_metrics = true;
 
             int client_channel = sta_channel().get_channel();
             int requested      = 0;
@@ -1587,7 +1588,7 @@ void optimal_path_task::work()
             // Check if estimated UL phyrate is below table range and switch to
             // signal-strength-estimation if allowed. Otherwise continue with phyrate estimation.
             auto estimate = son::roaming::candidate_estimate(
-                database.settings_client_optimal_path_roaming_prefer_signal_strength(),
+                compare_by_signal(),
                 current_ul_params.status == son::wireless_utils::ESTIMATION_SUCCESS,
                 current_ul_params.status == son::wireless_utils::ESTIMATION_FAILURE_BELOW_RANGE);
             TASK_LOG(INFO) << "candidate " << hostap
@@ -1707,7 +1708,7 @@ void optimal_path_task::work()
             chosen_hostap          = chosen_hostap_below_cutoff;
         }
 
-        if (database.settings_client_optimal_path_roaming_prefer_signal_strength()) {
+        if (compare_by_signal()) {
             // Select 5GHz HostAP in case UL RSSI towards it is above cutoff
             if (best_ul_rssi_5g > database.config.roaming_rssi_cutoff_db) {
                 chosen_hostap = best_ul_rssi_hostap_5g;
@@ -1733,7 +1734,7 @@ void optimal_path_task::work()
                            << best_ul_rssi_hostap_5g << "' " << best_ul_rssi_5g
                            << " dBm, 2.4 GHz '" << best_ul_rssi_hostap_2g << "' "
                            << best_ul_rssi_2g << " dBm, prefer signal "
-                           << database.settings_client_optimal_path_roaming_prefer_signal_strength()
+                           << compare_by_signal()
                            << ", " << hostap_candidates.size() << " candidate(s))";
             database.dm_uint64_param_one_up(station->dm_path + ".MultiAPSTA.SteeringSummaryStats",
                                             "NoCandidateAPFailures");
@@ -1742,7 +1743,7 @@ void optimal_path_task::work()
                                             "NoCandidateAPFailures");
             finish();
         } else {
-            if (!database.settings_client_optimal_path_roaming_prefer_signal_strength()) {
+            if (!compare_by_signal()) {
                 chosen_method.append(" PHY rate ");
                 // The following log print is used by the automated testing
                 // Please do NOT change
@@ -1832,6 +1833,13 @@ void optimal_path_task::work()
     default:
         break;
     }
+}
+
+bool optimal_path_task::compare_by_signal()
+{
+    return son::roaming::compare_candidates_by_signal(
+        database.settings_client_optimal_path_roaming_prefer_signal_strength(),
+        m_rssi_from_link_metrics);
 }
 
 beerocks::WifiChannel optimal_path_task::sta_channel()
