@@ -915,3 +915,48 @@ TEST(gateway_candidates, other_radios_are_candidates)
     EXPECT_FALSE(candidate_through_siblings(false, true, false));
     EXPECT_FALSE(candidate_through_siblings(true, false, false));
 }
+
+// --- Downlink correction from the signal between access points -----------
+
+TEST(link_metric_rssi, prplmesh_agents_report_dbm)
+{
+    int dbm = 0;
+    ASSERT_TRUE(link_metric_rssi_dbm(uint8_t(int8_t(-40)), true, dbm));
+    EXPECT_EQ(dbm, -40);
+    EXPECT_FALSE(link_metric_rssi_dbm(0, true, dbm));
+}
+
+TEST(link_metric_rssi, other_agents_report_rcpi)
+{
+    // Seen: the TP-Link reports its link with the router as 150.
+    int dbm = 0;
+    ASSERT_TRUE(link_metric_rssi_dbm(150, false, dbm));
+    EXPECT_EQ(dbm, -35);
+    EXPECT_FALSE(link_metric_rssi_dbm(255, false, dbm));
+    EXPECT_FALSE(link_metric_rssi_dbm(0, false, dbm));
+}
+
+TEST(downlink_correction, louder_candidate_gains_the_difference)
+{
+    // Mac on the TP-Link (heard at -47); the router hears it at -48. The
+    // TP-Link hears the router at -35 and the router hears the TP-Link at
+    // -48: the router transmits 13 dB louder, so the Mac hears it better.
+    int correction = 0;
+    ASSERT_TRUE(downlink_correction_db(-35, -48, correction));
+    EXPECT_EQ(correction, 13);
+    EXPECT_GT(-48 + correction, -47 + 47 / 10); // beats the current AP's hysteresis
+}
+
+TEST(downlink_correction, quieter_candidate_loses_the_difference)
+{
+    int correction = 0;
+    ASSERT_TRUE(downlink_correction_db(-48, -35, correction));
+    EXPECT_EQ(correction, -13);
+}
+
+TEST(downlink_correction, implausible_asymmetry_is_ignored)
+{
+    int correction = 7;
+    EXPECT_FALSE(downlink_correction_db(-30, -60, correction));
+    EXPECT_EQ(correction, 7);
+}

@@ -48,6 +48,8 @@ private:
     bool compare_by_signal();
     /** Channel of the station, or of its access point when not known yet. */
     beerocks::WifiChannel sta_channel();
+    /** Signal correction of a candidate for the client's downlink (dB). */
+    int downlink_correction(const std::string &candidate);
     /** The station supports the band: advertised, or connected on it. */
     bool sta_supports_band(bool is_5ghz);
     /** Standard Unassociated STA Link Metrics Query to a candidate radio of another agent. */
