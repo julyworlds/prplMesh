@@ -1398,6 +1398,14 @@ bool cfg_get_legacy_client_steering(bool &enable);
  */
 bool cfg_get_roaming_24g_margin(int &margin_db);
 
+/**
+ * @brief When the controller asks the agents for their stored channel scan
+ * results to know how agents without a measured link (a wired backhaul) hear
+ * each other: 0 never, 1 only then (default), 2 always ("roaming_scan_links").
+ * It never asks for a fresh scan.
+ */
+bool cfg_get_roaming_scan_links(int &mode);
+
 /** Roaming threshold of an agent set by hand ("agent" sections). */
 struct sAgentRoamingThreshold {
     /** AL MAC of the agent ("al_mac"). */

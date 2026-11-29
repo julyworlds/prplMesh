@@ -497,5 +497,44 @@ bool mesh_threshold_update_needed(uint8_t current_rcpi, uint8_t wanted_rcpi)
     return std::abs(int(wanted_rcpi) - int(current_rcpi)) >= MESH_ROAMING_THRESHOLD_HYST_RCPI;
 }
 
+bool strongest_scan_signal(const std::vector<ScanNeighbor> &heard,
+                           const std::set<std::string> &bssids, int &dbm)
+{
+    bool found = false;
+    for (const auto &neighbor : heard) {
+        if (neighbor.dbm >= 0 || neighbor.dbm < -100 || !bssids.count(neighbor.bssid)) {
+            continue;
+        }
+        if (!found || neighbor.dbm > dbm) {
+            dbm   = neighbor.dbm;
+            found = true;
+        }
+    }
+    return found;
+}
+
+bool want_scan_links(int mode, const std::set<std::string> &agents, const MeshHearing &measured)
+{
+    if (mode == SCAN_LINKS_ALWAYS) {
+        return agents.size() > 1;
+    }
+    if (mode != SCAN_LINKS_AUTO || agents.size() < 2) {
+        return false;
+    }
+    for (const auto &agent : agents) {
+        bool linked = false;
+        for (const auto &entry : measured) {
+            if (entry.first.first == agent || entry.first.second == agent) {
+                linked = true;
+                break;
+            }
+        }
+        if (!linked) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace roaming
 } // namespace son

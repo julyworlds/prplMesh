@@ -11,6 +11,9 @@
 
 #include <tlvf/tlvftypes.h>
 
+#include <set>
+#include <vector>
+
 namespace son {
 
 namespace {
@@ -83,9 +86,41 @@ bool hears_link_metrics(db &database, const Agent &listener, const Agent &talker
     return found;
 }
 
+/** The talker's BSSs in the listener's stored channel scan results. */
+bool hears_channel_scan(const Agent &listener, const Agent &talker, int &dbm,
+                        beerocks::eFreqType &band)
+{
+    std::set<std::string> bssids;
+    for (const auto &radio : talker.radios) {
+        for (const auto &bss : radio.second->bsses) {
+            bssids.insert(tlvf::mac_to_string(bss.first));
+        }
+    }
+    if (bssids.empty()) {
+        return false;
+    }
+    bool found = false;
+    for (const auto &radio : listener.radios) {
+        std::vector<roaming::ScanNeighbor> heard;
+        for (const auto &report : radio.second->scan_report) {
+            for (const auto &neighbor : report.second.neighbors) {
+                heard.push_back({tlvf::mac_to_string(neighbor.bssid), neighbor.signal_strength_dBm});
+            }
+        }
+        int radio_dbm;
+        if (roaming::strongest_scan_signal(heard, bssids, radio_dbm) &&
+            (!found || radio_dbm > dbm)) {
+            dbm   = radio_dbm;
+            band  = radio.second->get_band();
+            found = true;
+        }
+    }
+    return found;
+}
+
 } // namespace
 
-sMeshLinks collect_mesh_links(db &database)
+sMeshLinks collect_mesh_links(db &database, bool with_scan)
 {
     sMeshLinks links;
     auto agents = database.get_all_connected_agents();
@@ -96,12 +131,16 @@ sMeshLinks collect_mesh_links(db &database)
             }
             int dbm;
             auto band = beerocks::FREQ_5G;
+            auto key  = std::make_pair(tlvf::mac_to_string(listener->al_mac),
+                                      tlvf::mac_to_string(talker->al_mac));
             if (hears_backhaul_station(*listener, *talker, dbm, band) ||
                 hears_link_metrics(database, *listener, *talker, dbm, band)) {
-                auto key = std::make_pair(tlvf::mac_to_string(listener->al_mac),
-                                          tlvf::mac_to_string(talker->al_mac));
                 links.hearing[key] = dbm;
                 links.band[key]    = band;
+            } else if (with_scan && hears_channel_scan(*listener, *talker, dbm, band)) {
+                links.hearing[key] = dbm;
+                links.band[key]    = band;
+                links.from_scan.insert(key);
             }
         }
     }

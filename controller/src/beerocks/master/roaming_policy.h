@@ -13,6 +13,7 @@
 
 #include <chrono>
 #include <map>
+#include <set>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -361,6 +362,41 @@ bool mesh_pair_link_dbm(const MeshHearing &hearing, const std::string &a, const 
  * False if none of its links was measured.
  */
 bool mesh_strongest_link_dbm(const MeshHearing &hearing, const std::string &agent, int &dbm);
+
+/** A BSS a radio heard in a channel scan and its signal (dBm). */
+struct ScanNeighbor {
+    std::string bssid;
+    int dbm;
+};
+
+/**
+ * How a radio hears an agent from its channel scan: the strongest of the
+ * heard BSSs that belong to the agent (@a bssids). Signals outside -100..-1
+ * dBm are not measurements.
+ */
+bool strongest_scan_signal(const std::vector<ScanNeighbor> &heard,
+                           const std::set<std::string> &bssids, int &dbm);
+
+/** roaming_scan_links: when stored channel scan results are asked for. */
+enum eScanLinks : int {
+    /** Never. */
+    SCAN_LINKS_OFF = 0,
+    /** When an agent has no link measured otherwise (a wired extender). */
+    SCAN_LINKS_AUTO = 1,
+    /** Always (to look at what the agents report). */
+    SCAN_LINKS_ALWAYS = 2,
+};
+
+/** Each radio is asked for its stored channel scan results at most this often. */
+constexpr int SCAN_LINKS_REQUEST_INTERVAL_SEC = 600;
+
+/**
+ * Whether to ask the agents for their stored channel scan results (never a
+ * fresh scan, which takes the radio off its channel): according to @a mode,
+ * and in auto mode when one of the @a agents has no link in @a measured (the
+ * links from the other sources).
+ */
+bool want_scan_links(int mode, const std::set<std::string> &agents, const MeshHearing &measured);
 
 /**
  * Downlink correction between two agents that may not be linked directly

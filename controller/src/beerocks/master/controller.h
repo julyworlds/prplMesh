@@ -38,7 +38,10 @@
 #include <tlvf/ieee_1905_1/tlvWsc.h>
 #include <tlvf/wfa_map/tlvApRadioBasicCapabilities.h>
 
+#include <chrono>
 #include <cstddef>
+#include <map>
+#include <set>
 #include <ctime>
 #include <stdint.h>
 
@@ -337,6 +340,19 @@ public:
                           bool add_link);
 
 private:
+    /**
+     * @brief Asks one radio for its stored channel scan results when the mesh
+     * links need them (see roaming_scan_links); at most one request per call.
+     */
+    void request_scan_links();
+
+    /** Last stored-results request to each radio. */
+    std::map<sMacAddr, std::chrono::steady_clock::time_point> m_scan_links_requested;
+    /** Agents whose stored-results report is still awaited (not the DCS task's). */
+    std::set<sMacAddr> m_scan_links_pending;
+    /** Next time the mesh links are looked at. */
+    std::chrono::steady_clock::time_point m_scan_links_next_check;
+
     /**
      * @brief Handles the client-connected event in the CMDU server.
      *

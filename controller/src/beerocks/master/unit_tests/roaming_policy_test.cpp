@@ -1087,3 +1087,76 @@ TEST(mesh_threshold_24g, explicit_24ghz_threshold_by_hand_is_kept)
     l.margin_24g_db  = 6;
     EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -70);
 }
+
+// Stored channel scan results as a source of mesh links (wired extenders).
+
+TEST(scan_links, strongest_signal_of_the_agent_bsses)
+{
+    std::vector<ScanNeighbor> heard = {{"aa:aa:aa:aa:aa:01", -71},
+                                       {"bb:bb:bb:bb:bb:01", -48},
+                                       {"aa:aa:aa:aa:aa:02", -63},
+                                       {"cc:cc:cc:cc:cc:01", -30}};
+    int dbm = 0;
+    EXPECT_TRUE(strongest_scan_signal(heard, {"aa:aa:aa:aa:aa:01", "aa:aa:aa:aa:aa:02"}, dbm));
+    EXPECT_EQ(dbm, -63);
+    EXPECT_TRUE(strongest_scan_signal(heard, {"bb:bb:bb:bb:bb:01"}, dbm));
+    EXPECT_EQ(dbm, -48);
+}
+
+TEST(scan_links, agent_not_heard)
+{
+    int dbm = 0;
+    EXPECT_FALSE(strongest_scan_signal({{"cc:cc:cc:cc:cc:01", -40}}, {"aa:aa:aa:aa:aa:01"}, dbm));
+    EXPECT_FALSE(strongest_scan_signal({}, {"aa:aa:aa:aa:aa:01"}, dbm));
+    EXPECT_FALSE(strongest_scan_signal({{"aa:aa:aa:aa:aa:01", -40}}, {}, dbm));
+}
+
+TEST(scan_links, signals_that_are_not_measurements_are_ignored)
+{
+    int dbm = 0;
+    // 0 dBm or more, and below -100 (an RCPI of 0 converts to -110)
+    EXPECT_FALSE(strongest_scan_signal({{"aa:aa:aa:aa:aa:01", 0}, {"aa:aa:aa:aa:aa:02", -110}},
+                                       {"aa:aa:aa:aa:aa:01", "aa:aa:aa:aa:aa:02"}, dbm));
+    EXPECT_TRUE(strongest_scan_signal({{"aa:aa:aa:aa:aa:01", 5}, {"aa:aa:aa:aa:aa:02", -80}},
+                                      {"aa:aa:aa:aa:aa:01", "aa:aa:aa:aa:aa:02"}, dbm));
+    EXPECT_EQ(dbm, -80);
+}
+
+TEST(scan_links, auto_only_when_an_agent_has_no_measured_link)
+{
+    std::set<std::string> agents = {"gw", "re1", "re2"};
+    MeshHearing measured         = {{{"gw", "re1"}, -50}, {{"re1", "gw"}, -52}};
+    // re2 (wired) has no link: ask
+    EXPECT_TRUE(want_scan_links(SCAN_LINKS_AUTO, agents, measured));
+    // every agent has one (in either direction): don't
+    measured[{"re2", "re1"}] = -60;
+    EXPECT_FALSE(want_scan_links(SCAN_LINKS_AUTO, agents, measured));
+}
+
+TEST(scan_links, modes)
+{
+    std::set<std::string> two = {"gw", "re1"};
+    MeshHearing linked        = {{{"gw", "re1"}, -50}};
+    EXPECT_FALSE(want_scan_links(SCAN_LINKS_OFF, two, {}));
+    EXPECT_TRUE(want_scan_links(SCAN_LINKS_ALWAYS, two, linked));
+    // a single agent has nothing to hear
+    EXPECT_FALSE(want_scan_links(SCAN_LINKS_ALWAYS, {"gw"}, {}));
+    EXPECT_FALSE(want_scan_links(SCAN_LINKS_AUTO, {"gw"}, {}));
+    // unknown modes do nothing
+    EXPECT_FALSE(want_scan_links(7, two, {}));
+}
+
+TEST(scan_links, scan_link_feeds_the_threshold_like_any_link)
+{
+    // The extender hears the gateway's BSS at -58 in its scan: that is its
+    // link, so its threshold is the usual link minus 10 %.
+    MeshHearing hearing = {{{"re1", "gw"}, -58}};
+    int dbm             = 0;
+    ASSERT_TRUE(mesh_strongest_link_dbm(hearing, "re1", dbm));
+    EXPECT_EQ(dbm, -58);
+    sMeshLink link;
+    link.have_link      = true;
+    link.link_rssi_dbm  = dbm;
+    link.margin_percent = 10;
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(link)), -64);
+}
