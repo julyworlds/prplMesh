@@ -94,6 +94,9 @@ protected:
     bool set(const std::string &param, const std::string &value,
              int vap_id = beerocks::IFACE_RADIO_ID);
 
+    /** Reopen the control and event sockets of an interface hostapd recreated. */
+    bool reconnect_wpa_ctrl(const std::string &iface_name);
+
     // Send a message via WPA Control Interface
     // (default: Empty ifname will send msg to radio/MainBSS interface)
     bool wpa_ctrl_send_msg(const std::string &cmd, parsed_obj_map_t &reply,

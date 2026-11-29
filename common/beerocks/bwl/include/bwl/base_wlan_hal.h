@@ -194,6 +194,13 @@ public:
      */
     virtual const std::vector<int> &get_ext_events_fds() const { return (m_fds_ext_events); }
 
+    /**
+     * Changes whenever the external event sockets are reopened (the daemon
+     * recreated its control sockets): their handlers must be registered again,
+     * even for a descriptor that got the same number.
+     */
+    int get_ext_events_generation() const { return m_ext_events_generation; }
+
     /*!
      * Some implementations of wlan_hal use shared file descriptors.
      * For example, wlan_whm implementation.
@@ -397,6 +404,7 @@ protected:
     HALState m_hal_state = HALState::Uninitialized;
 
     std::vector<int> m_fds_ext_events = {-1};
+    int m_ext_events_generation       = 0;
 
     int m_fd_nl_events = -1;
 

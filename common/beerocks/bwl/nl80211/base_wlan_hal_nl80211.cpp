@@ -561,6 +561,30 @@ bool base_wlan_hal_nl80211::ping()
 
 bool base_wlan_hal_nl80211::reassociate() { return wpa_ctrl_send_msg("REASSOCIATE"); }
 
+bool base_wlan_hal_nl80211::reconnect_wpa_ctrl(const std::string &iface_name)
+{
+    auto wpa_ctrl_cmd = m_wpa_ctrl_client.get_socket_cmd(iface_name);
+    if (!wpa_ctrl_cmd) {
+        return false;
+    }
+    wpa_ctrl_cmd->disconnect(true);
+    if (!wpa_ctrl_cmd->connect()) {
+        LOG(ERROR) << "Failed to reconnect to the control socket of " << iface_name;
+        return false;
+    }
+    auto wpa_ctrl_event = m_wpa_ctrl_client.get_socket_event(iface_name);
+    if (wpa_ctrl_event) {
+        wpa_ctrl_event->disconnect(true);
+        if (!wpa_ctrl_event->connect()) {
+            LOG(ERROR) << "Failed to reconnect to the events of " << iface_name;
+        }
+        m_ext_events_generation++;
+    }
+    LOG(WARNING) << "Reconnected to the control socket of " << iface_name
+                 << " (recreated by hostapd)";
+    return true;
+}
+
 bool base_wlan_hal_nl80211::wpa_ctrl_send_msg(const std::string &cmd, const std::string &ifname)
 {
     std::string iface_name = ifname;
@@ -577,9 +601,15 @@ bool base_wlan_hal_nl80211::wpa_ctrl_send_msg(const std::string &cmd, const std:
     auto buffer = m_wpa_ctrl_buffer.get();
 
     if (!wpa_ctrl_cmd->request(cmd, buffer, m_wpa_ctrl_buffer_size)) {
-        LOG(ERROR) << "can't send wpa_ctrl_request";
-        LOG(ERROR) << "failed cmd: " << cmd;
-        return false;
+        // hostapd recreates the control sockets of the BSSs it reconfigures
+        // (a radio reloaded after a configuration change): the sockets opened
+        // before are dead. Reopen them and try once more.
+        if (!reconnect_wpa_ctrl(iface_name) ||
+            !wpa_ctrl_cmd->request(cmd, buffer, m_wpa_ctrl_buffer_size)) {
+            LOG(ERROR) << "can't send wpa_ctrl_request";
+            LOG(ERROR) << "failed cmd: " << cmd;
+            return false;
+        }
     }
 
     if ((!strncmp(buffer, "FAIL", 4)) || (!strncmp(buffer, "UNKNOWN", 7))) {
