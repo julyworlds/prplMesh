@@ -69,7 +69,9 @@ struct sReportedStation {
 /**
  * Whether to put a station reported by an agent on the reported BSS.
  *
- * Unknown stations are added. Agents that aren't prplMesh (TP-Link) send no
+ * Unknown stations reported by agents that aren't prplMesh are added (prplMesh
+ * agents send association events, and list in their metrics clients still in
+ * their WPA handshake). Agents that aren't prplMesh (TP-Link) send no
  * association events, so their report is how the controller learns a client
  * moved to them: a station still on another BSS where it isn't connected, or
  * on another such agent, is moved. A prplMesh agent that still has it

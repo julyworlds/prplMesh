@@ -74,7 +74,10 @@ bool place_reported_station(const sReportedStation &station)
         return false;
     }
     if (!station.known) {
-        return true;
+        // prplMesh agents send association events for every client that
+        // completes its connection: one they only list in their metrics
+        // (associated, but its WPA handshake never finished) isn't connected.
+        return !station.reporter_is_prplmesh;
     }
     if (station.on_reported_bss || station.reporter_is_prplmesh) {
         return false;
