@@ -37,6 +37,7 @@ add_executable(roaming_policy_test
     ${CMAKE_CURRENT_LIST_DIR}/ieee1905_discovery_test.cpp
     ${CMAKE_CURRENT_LIST_DIR}/hostapd_sta_flags_test.cpp
     ${CMAKE_CURRENT_LIST_DIR}/radiotap_signal_test.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/capture_policy_test.cpp
     ${CMAKE_CURRENT_LIST_DIR}/../../../../../framework/platform/bpl/common/uci/wifi_persist.cpp
     ${CMAKE_CURRENT_LIST_DIR}/../roaming_policy.cpp
 )

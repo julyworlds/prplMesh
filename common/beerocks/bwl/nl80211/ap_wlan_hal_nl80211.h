@@ -10,6 +10,7 @@
 #define _BWL_AP_WLAN_HAL_NL80211_H_
 
 #include "base_wlan_hal_nl80211.h"
+#include "capture_policy.h"
 #include "probe_rssi_cache.h"
 #include <bwl/ap_wlan_hal.h>
 
@@ -162,6 +163,7 @@ private:
     /** Measures a station without recent probe requests from its frames. */
     std::thread m_capture_thread;
     std::atomic<bool> m_capture_busy{false};
+    CapturePolicy m_capture_policy;
     /** Pushes the response to an unassociated station measurement. */
     void push_unassoc_rssi(const sMacAddr &mac, int dbm, int samples);
     void probe_listener(const std::string &ifname);
