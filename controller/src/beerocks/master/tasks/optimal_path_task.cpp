@@ -1495,7 +1495,8 @@ void optimal_path_task::work()
             hostap_params.is_5ghz = database.is_radio_5ghz(radio_mac);
 
             if (!sta_supports_band(hostap_params.is_5ghz)) {
-                TASK_LOG(DEBUG) << "AP candidate and STA must support same band | SKIP " << hostap;
+                TASK_LOG(INFO) << "candidate " << hostap << " skipped: " << sta_mac
+                               << " doesn't support its band";
                 continue;
             }
 
@@ -1589,6 +1590,14 @@ void optimal_path_task::work()
                 database.settings_client_optimal_path_roaming_prefer_signal_strength(),
                 current_ul_params.status == son::wireless_utils::ESTIMATION_SUCCESS,
                 current_ul_params.status == son::wireless_utils::ESTIMATION_FAILURE_BELOW_RANGE);
+            TASK_LOG(INFO) << "candidate " << hostap
+                           << (hostap == current_hostap ? " (current)" : "") << ": "
+                           << int(ul_rssi) << " dBm, compared by "
+                           << (estimate == son::roaming::eCandidateEstimate::PHY_RATE
+                                   ? "PHY rate"
+                                   : estimate == son::roaming::eCandidateEstimate::SIGNAL
+                                         ? "signal"
+                                         : "nothing (skipped)");
             if (estimate == son::roaming::eCandidateEstimate::PHY_RATE) {
 
                 TASK_LOG(DEBUG) << "Stay with phyrate-estimation method";
@@ -1720,9 +1729,12 @@ void optimal_path_task::work()
 
         if (chosen_hostap.empty() || (chosen_hostap == current_hostap) || chosen_bssid.empty()) {
             TASK_LOG(INFO) << "no better access point for " << sta_mac << " than "
-                           << current_hostap << " (best 5 GHz " << best_ul_rssi_hostap_5g << " "
-                           << best_ul_rssi_5g << " dBm, 2.4 GHz " << best_ul_rssi_hostap_2g << " "
-                           << best_ul_rssi_2g << " dBm, current with hysteresis)";
+                           << current_hostap << " (chosen '" << chosen_hostap << "', best 5 GHz '"
+                           << best_ul_rssi_hostap_5g << "' " << best_ul_rssi_5g
+                           << " dBm, 2.4 GHz '" << best_ul_rssi_hostap_2g << "' "
+                           << best_ul_rssi_2g << " dBm, prefer signal "
+                           << database.settings_client_optimal_path_roaming_prefer_signal_strength()
+                           << ", " << hostap_candidates.size() << " candidate(s))";
             database.dm_uint64_param_one_up(station->dm_path + ".MultiAPSTA.SteeringSummaryStats",
                                             "NoCandidateAPFailures");
             database.dm_uint64_param_one_up(DATAELEMENTS_ROOT_DM
