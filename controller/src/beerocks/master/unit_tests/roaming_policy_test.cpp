@@ -1055,3 +1055,35 @@ TEST(mesh_links, implausible_chain_is_ignored)
     int correction = 0;
     EXPECT_FALSE(mesh_downlink_correction_db(h, "B", "R", correction));
 }
+
+// --- Extra margin of 2.4 GHz thresholds ----------------------------------
+
+TEST(mesh_threshold_24g, evaluated_later_than_5ghz_at_the_same_place)
+{
+    // Link at -50 dBm: 5 GHz -55 dBm; the same place on 2.4 GHz is -47 dBm,
+    // and with 6 dB of margin a 2.4 GHz client waits until -53 dBm.
+    sMeshLink l;
+    l.have_link        = true;
+    l.link_rssi_dbm    = -50;
+    l.connected_agents = 2;
+    l.margin_24g_db    = 6;
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -55);
+    l.radio_is_24g = true;
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -53);
+}
+
+TEST(mesh_threshold_24g, applies_to_the_24ghz_threshold_derived_by_hand)
+{
+    auto l          = measured_link(true);
+    l.manual_dbm    = -65;
+    l.margin_24g_db = 6;
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -63);
+}
+
+TEST(mesh_threshold_24g, explicit_24ghz_threshold_by_hand_is_kept)
+{
+    auto l           = measured_link(true);
+    l.manual_24g_dbm = -70;
+    l.margin_24g_db  = 6;
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -70);
+}

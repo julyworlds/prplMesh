@@ -128,6 +128,12 @@ bool cfg_get_legacy_client_steering(bool &enable)
     return true;
 }
 
+bool cfg_get_roaming_24g_margin(int &margin_db)
+{
+    margin_db = 6;
+    return true;
+}
+
 bool cfg_get_agent_roaming_thresholds(std::vector<sAgentRoamingThreshold> &thresholds)
 {
     thresholds.clear();

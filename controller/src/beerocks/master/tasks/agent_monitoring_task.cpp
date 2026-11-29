@@ -367,6 +367,7 @@ uint8_t agent_monitoring_task::mesh_rcpi_threshold(const Agent &agent, bool radi
     link.configured_rcpi  = database.config.sta_reporting_rcpi_threshold;
     link.band_delta_db    = database.config.roaming_band_pathloss_delta_db;
     link.margin_percent   = database.config.roaming_hysteresis_percent_bonus;
+    link.margin_24g_db    = database.config.roaming_24g_margin_db;
     auto manual           = m_manual_thresholds.find(agent.al_mac);
     if (with_manual && manual != m_manual_thresholds.end()) {
         link.manual_dbm     = manual->second.first;

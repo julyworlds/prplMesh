@@ -262,6 +262,8 @@ public:
         unsigned int rcpi_steering_threshold;
         // Clients without 802.11v may be moved by disconnecting them.
         bool legacy_client_steering = false;
+        /** Extra margin of the 2.4 GHz roaming thresholds (dB). */
+        int roaming_24g_margin_db = 6;
     } sDbMasterConfig;
 
     typedef struct {

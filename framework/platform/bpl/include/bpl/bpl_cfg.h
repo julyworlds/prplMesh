@@ -1389,6 +1389,15 @@ bool cfg_get_agent_steering(int &mode, int &threshold_dbm);
  */
 bool cfg_get_legacy_client_steering(bool &enable);
 
+/**
+ * @brief Extra margin of the 2.4 GHz roaming thresholds (dB).
+ *
+ * A 2.4 GHz client is evaluated this much later than one on 5 GHz at the
+ * same place: its narrower channel has less noise, it keeps working with
+ * less signal ("roaming_24g_margin_db", default 6).
+ */
+bool cfg_get_roaming_24g_margin(int &margin_db);
+
 /** Roaming threshold of an agent set by hand ("agent" sections). */
 struct sAgentRoamingThreshold {
     /** AL MAC of the agent ("al_mac"). */
