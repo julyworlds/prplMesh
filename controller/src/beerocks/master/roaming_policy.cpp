@@ -153,6 +153,11 @@ bool compare_candidates_by_signal(bool prefer_signal_strength, bool rssi_from_li
     return prefer_signal_strength || rssi_from_link_metrics;
 }
 
+bool candidate_through_siblings(bool backhaul_radio, bool gateway, bool serves_client_ssid)
+{
+    return backhaul_radio && gateway && !serves_client_ssid;
+}
+
 bool supports_band(bool advertised, bool connected_on_band)
 {
     return advertised || connected_on_band;

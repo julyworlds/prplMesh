@@ -304,6 +304,16 @@ constexpr int STANDARD_UNASSOC_TIMEOUT_MS = 15000;
 bool supports_band(bool advertised, bool connected_on_band);
 
 /**
+ * Whether a radio of another agent is measured for a client through its
+ * siblings instead of being a candidate itself: a gateway's backhaul radio
+ * that serves no BSS with the client's SSID (a dedicated backhaul radio of a
+ * tri-band gateway). A radio serving clients too (a dual band gateway's
+ * 5 GHz radio, also carrying the backhaul BSS) is a candidate: otherwise no
+ * client of an extender could be steered back to the gateway.
+ */
+bool candidate_through_siblings(bool backhaul_radio, bool gateway, bool serves_client_ssid);
+
+/**
  * Whether cross measured candidates are compared by signal: when preferred,
  * or when the RSSI at the current access point came from the link metrics,
  * which give no PHY rate of the client to base an estimate on (a Mac at
