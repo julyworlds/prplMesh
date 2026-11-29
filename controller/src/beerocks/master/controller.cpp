@@ -3221,7 +3221,7 @@ bool Controller::handle_cmdu_1905_operating_channel_report(const sMacAddr &src_m
                                                            ieee1905_1::CmduMessageRx &cmdu_rx)
 {
     auto mid = cmdu_rx.getMessageId();
-    LOG(INFO) << "Received OPERATING_CHANNEL_REPORT_MESSAGE, mid=" << std::dec << int(mid);
+    LOG(DEBUG) << "Received OPERATING_CHANNEL_REPORT_MESSAGE, mid=" << std::dec << int(mid);
 
     for (auto operating_channel_report_tlv :
          cmdu_rx.getClassList<wfa_map::tlvOperatingChannelReport>()) {
@@ -3237,7 +3237,7 @@ bool Controller::handle_cmdu_1905_operating_channel_report(const sMacAddr &src_m
          */
         database.reset_current_op_classes_db(ruid);
 
-        LOG(INFO) << "operating channel report, ruid=" << ruid << ", tx_power=" << std::dec
+        LOG(DEBUG) << "operating channel report, ruid=" << ruid << ", tx_power=" << std::dec
                   << int(tx_power);
 
         auto operating_classes_list_length =

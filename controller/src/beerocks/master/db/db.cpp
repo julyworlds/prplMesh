@@ -5956,8 +5956,13 @@ bool db::set_radio_wifi_channel(const sMacAddr &radio_mac,
         return true;
     }
 
-    LOG(INFO) << "Set Radio " << radio_mac << ", previous wifiChannel: " << radio->wifi_channel
-              << ", current wifiChannel: " << wifi_channel << " from " << from;
+    // Agents report their channel periodically: log only a change.
+    bool changed = radio->wifi_channel.get_channel() != wifi_channel.get_channel() ||
+                   radio->wifi_channel.get_bandwidth() != wifi_channel.get_bandwidth() ||
+                   radio->wifi_channel.get_center_frequency() != wifi_channel.get_center_frequency();
+    LOG_IF(changed, INFO) << "Set Radio " << radio_mac
+                          << ", previous wifiChannel: " << radio->wifi_channel
+                          << ", current wifiChannel: " << wifi_channel << " from " << from;
     radio->wifi_channel           = wifi_channel;
     radio->wifi_channel_source    = from;
     radio->wifi_channel_timestamp = now;
