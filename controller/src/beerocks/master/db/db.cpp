@@ -1231,6 +1231,14 @@ bool db::is_ap_out_of_band(const std::string &mac, const std::string &sta_mac)
 {
     auto sta_wifi_channel = get_sta_wifi_channel(sta_mac);
     if (sta_wifi_channel.is_empty()) {
+        // Connected before its access point's channel was known (a client in
+        // an agent's topology right after a restart): that channel is its own.
+        auto radio = get_radio_by_bssid(tlvf::mac_from_string(get_sta_parent(sta_mac)));
+        if (radio) {
+            sta_wifi_channel = get_radio_wifi_channel(radio->radio_uid);
+        }
+    }
+    if (sta_wifi_channel.is_empty()) {
         LOG(ERROR) << "empty wifi channel of " << sta_mac << " in DB";
         return false;
     }

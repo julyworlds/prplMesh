@@ -894,3 +894,24 @@ TEST(client_signal, another_bss_starts_afresh)
     EXPECT_EQ(signal.dbm(), -38);
     EXPECT_EQ(signal.reports_below(), 0);
 }
+
+// --- Gateway radios as candidates for clients of other agents -------------
+
+TEST(gateway_candidates, dual_band_gateway_5ghz_radio_is_a_candidate)
+{
+    // Seen: the router's 5 GHz radio carries the backhaul BSS and the 5 GHz
+    // fronthaul; it was replaced by its 2.4 GHz sibling (another SSID) and a
+    // Mac on the TP-Link could never be steered back to the router.
+    EXPECT_FALSE(candidate_through_siblings(true, true, true));
+}
+
+TEST(gateway_candidates, dedicated_backhaul_radio_is_measured_through_siblings)
+{
+    EXPECT_TRUE(candidate_through_siblings(true, true, false));
+}
+
+TEST(gateway_candidates, other_radios_are_candidates)
+{
+    EXPECT_FALSE(candidate_through_siblings(false, true, false));
+    EXPECT_FALSE(candidate_through_siblings(true, false, false));
+}

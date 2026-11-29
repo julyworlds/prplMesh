@@ -1279,7 +1279,11 @@ void optimal_path_task::work()
                                          tlvf::mac_from_string(hostap)));
 
             //when hostap is backhaul manager , the mathing candidate is his same band sibling
-            if (is_backhaul_manager && agent->is_gateway) {
+            const bool serves_client_ssid =
+                !database.get_bss_by_ssid(tlvf::mac_from_string(hostap), current_hostap_ssid)
+                     .empty();
+            if (son::roaming::candidate_through_siblings(is_backhaul_manager, agent->is_gateway,
+                                                         serves_client_ssid)) {
                 auto sibling_backhaul_manager =
                     database.get_radio_siblings(tlvf::mac_from_string(hostap));
                 for (auto &sibling : sibling_backhaul_manager) {
