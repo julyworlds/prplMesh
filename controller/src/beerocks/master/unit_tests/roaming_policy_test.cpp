@@ -776,11 +776,22 @@ sReportedStation reported_by_extender()
 }
 } // namespace
 
-TEST(reported_station, unknown_station_is_added)
+TEST(reported_station, unknown_station_on_the_extender_is_added)
 {
-    sReportedStation s;
+    auto s  = reported_by_extender();
     s.known = false;
     EXPECT_TRUE(place_reported_station(s));
+}
+
+TEST(reported_station, unknown_station_on_a_prplmesh_agent_waits_for_its_event)
+{
+    // Seen: a client that associates to the router every 20 s and never
+    // finishes its WPA handshake was added from the router's metrics, and
+    // then sent beacon requests that hostapd refused ("not connected").
+    sReportedStation s;
+    s.known                = false;
+    s.reporter_is_prplmesh = true;
+    EXPECT_FALSE(place_reported_station(s));
 }
 
 TEST(reported_station, moved_to_the_extender_is_followed)
