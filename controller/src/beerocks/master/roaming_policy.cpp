@@ -536,5 +536,14 @@ bool want_scan_links(int mode, const std::set<std::string> &agents, const MeshHe
     return false;
 }
 
+bool station_may_have_left(bool agent_reports_departures, bool agent_reports_link_metrics,
+                           int silent_sec)
+{
+    // An agent that never reports link metrics gives nothing to notice the
+    // silence by; one that reports departures needs no check.
+    return !agent_reports_departures && agent_reports_link_metrics &&
+           silent_sec >= SILENT_STATION_SEC;
+}
+
 } // namespace roaming
 } // namespace son
