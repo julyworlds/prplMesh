@@ -145,6 +145,11 @@ bool standard_unassoc_candidate(bool agent_is_prplmesh, bool advertises_on_chann
            radio_channel == client_channel && learned_usable;
 }
 
+bool rssi_from_link_metrics(bool host_is_prplmesh, bool client_ip_known)
+{
+    return !host_is_prplmesh || !client_ip_known;
+}
+
 int suggestion_wait_minutes(int declined)
 {
     if (declined <= 0) {

@@ -207,6 +207,16 @@ TEST(standard_unassoc, not_for_prplmesh_agents_or_other_channels)
     EXPECT_FALSE(standard_unassoc_candidate(false, true, 0, 0, true));    // channel unknown
 }
 
+TEST(standard_unassoc, client_without_ip_is_measured_from_link_metrics)
+{
+    // A Mac on the router whose IP the controller never learned: the router
+    // agent answers its own measurement with -127, so the RSSI comes from the
+    // link metrics and the extender is asked directly.
+    EXPECT_TRUE(rssi_from_link_metrics(true, false));
+    EXPECT_TRUE(rssi_from_link_metrics(false, true)); // extender host
+    EXPECT_FALSE(rssi_from_link_metrics(true, true)); // synchronised measurement
+}
+
 TEST(standard_unassoc, radio_answering_empty_is_dropped_then_retried)
 {
     // RE500X 5 GHz: advertised, but the driver has no signal for probes.
