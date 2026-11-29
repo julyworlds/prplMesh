@@ -116,7 +116,8 @@ void network_map::send_bml_network_map_message(db &database, int fd,
                     const auto &station = station_pair.second;
                     LOG(DEBUG) << "Handling station " << station->mac;
                     if (station->state != beerocks::STATE_CONNECTED) {
-                        LOG(ERROR) << "STA: " << station->mac << " not connected!";
+                        // kept on its last BSS for a while after it left
+                        LOG(DEBUG) << "STA: " << station->mac << " not connected";
                         continue;
                     }
                     node_len  = sizeof(BML_NODE) - sizeof(BML_NODE::N_DATA::N_GW_IRE);

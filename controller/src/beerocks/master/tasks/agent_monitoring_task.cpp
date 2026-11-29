@@ -297,7 +297,7 @@ agent_monitoring_task::agent_monitoring_task(db &database_, ieee1905_1::CmduMess
 namespace {
 
 // A client becomes a roaming candidate once its uplink RSSI drops below the
-// RSSI at which its agent hears its nearest mesh neighbour plus this margin:
+// RSSI at which its agent hears its nearest mesh neighbour minus 10 % of it:
 // it is then about as far away as the other agent, which may serve it better.
 // The threshold only decides when a client is evaluated; whether it moves is
 // decided by comparing the access points (11k measurements), so it is not
@@ -388,6 +388,7 @@ uint8_t agent_monitoring_task::mesh_rcpi_threshold(const Agent &agent, bool radi
     link.connected_agents = database.get_all_connected_agents().size();
     link.configured_rcpi  = database.config.sta_reporting_rcpi_threshold;
     link.band_delta_db    = database.config.roaming_band_pathloss_delta_db;
+    link.margin_percent   = database.config.roaming_hysteresis_percent_bonus;
     auto manual           = m_manual_thresholds.find(agent.al_mac);
     if (with_manual && manual != m_manual_thresholds.end()) {
         link.manual_dbm     = manual->second.first;

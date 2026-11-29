@@ -351,7 +351,7 @@ uint8_t mesh_threshold_rcpi(const sMeshLink &link)
         return dbm_to_rcpi(std::max(-110, std::min(manual, 0)));
     }
 
-    int link_rssi    = link.link_rssi_dbm;
+    int threshold    = 0;
     bool link_is_24g = link.link_is_24g;
     if (!link.have_link) {
         if (link.connected_agents < 2) {
@@ -360,11 +360,13 @@ uint8_t mesh_threshold_rcpi(const sMeshLink &link)
         if (link.configured_rcpi) {
             return link.configured_rcpi;
         }
-        link_rssi   = MESH_ROAMING_FALLBACK_LINK_DBM;
+        threshold   = MESH_ROAMING_FALLBACK_THRESHOLD_DBM;
         link_is_24g = false;
+    } else {
+        int margin = (std::abs(link.link_rssi_dbm) * std::max(0, link.margin_percent) + 50) / 100;
+        threshold  = link.link_rssi_dbm - margin;
     }
 
-    int threshold = link_rssi + MESH_ROAMING_MARGIN_DB;
     // 2.4 GHz loses less signal over the same distance.
     if (link.radio_is_24g && !link_is_24g) {
         threshold += link.band_delta_db;
