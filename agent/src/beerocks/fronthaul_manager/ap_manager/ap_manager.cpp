@@ -608,8 +608,9 @@ bool ApManager::ap_manager_fsm(bool &continue_processing)
     }
     case eApManagerState::ATTACHED: {
         // External events
-        int ext_event_fd_max = -1;
-        m_ap_hal_ext_events  = ap_wlan_hal->get_ext_events_fds();
+        int ext_event_fd_max            = -1;
+        m_ap_hal_ext_events             = ap_wlan_hal->get_ext_events_fds();
+        m_ap_hal_ext_events_generation = ap_wlan_hal->get_ext_events_generation();
         if (m_ap_hal_ext_events.empty()) {
             ext_event_fd_max = 0;
         } else {
@@ -685,6 +686,8 @@ bool ApManager::ap_manager_fsm(bool &continue_processing)
         break;
     }
     case eApManagerState::OPERATIONAL: {
+        refresh_ext_events_handlers();
+
         // Process external events
         auto itFdMax =
             std::max_element(std::begin(m_ap_hal_ext_events), std::end(m_ap_hal_ext_events));
@@ -4265,6 +4268,32 @@ bool ApManager::remove_bss(std::string &ifname)
     }
 
     return true;
+}
+
+void ApManager::refresh_ext_events_handlers()
+{
+    if (ap_wlan_hal->get_ext_events_generation() == m_ap_hal_ext_events_generation) {
+        return;
+    }
+    // The descriptors were closed (closing removes them from the event loop)
+    // and others opened, possibly with the same numbers.
+    for (auto fd : m_ap_hal_ext_events) {
+        if (fd > 0) {
+            m_event_loop->remove_handlers(fd);
+        }
+    }
+    m_ap_hal_ext_events            = ap_wlan_hal->get_ext_events_fds();
+    m_ap_hal_ext_events_generation = ap_wlan_hal->get_ext_events_generation();
+    for (auto &fd : m_ap_hal_ext_events) {
+        if (fd <= 0) {
+            fd = beerocks::net::FileDescriptor::invalid_descriptor;
+            continue;
+        }
+        if (!register_ext_events_handlers(fd)) {
+            LOG(ERROR) << "Failed to register the reopened event socket " << fd;
+        }
+    }
+    LOG(INFO) << "Event sockets of the radio reopened, handlers registered again";
 }
 
 bool ApManager::register_ext_events_handlers(int fd)

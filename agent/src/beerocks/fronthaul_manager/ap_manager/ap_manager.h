@@ -293,6 +293,10 @@ private:
      * File descriptor to the external events queue.
      */
     std::vector<int> m_ap_hal_ext_events = {beerocks::net::FileDescriptor::invalid_descriptor};
+    /** HAL external event sockets generation the handlers are registered for. */
+    int m_ap_hal_ext_events_generation = 0;
+    /** Registers the handlers again after the HAL reopened its event sockets. */
+    void refresh_ext_events_handlers();
 
     /**
      * Maps dynamically created interfaces to their external events
