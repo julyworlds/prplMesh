@@ -58,9 +58,10 @@ beerocks::eMeasurementMode11K optimal_path_task::cli_beacon_request_mode =
 
 optimal_path_task::optimal_path_task(db &database_, ieee1905_1::CmduMessageTx &cmdu_tx_,
                                      task_pool &tasks_, const std::string &sta_mac_,
-                                     int starting_delay_ms_, const std::string &task_name_)
+                                     int starting_delay_ms_, const std::string &task_name_,
+                                     bool below_mesh_threshold_)
     : task(task_name_), database(database_), cmdu_tx(cmdu_tx_), tasks(tasks_), sta_mac(sta_mac_),
-      starting_delay_ms(starting_delay_ms_)
+      starting_delay_ms(starting_delay_ms_), m_below_mesh_threshold(below_mesh_threshold_)
 {
 }
 
@@ -704,8 +705,7 @@ void optimal_path_task::work()
             }
             int hostap_channel  = radio_wifi_channel.get_channel();
             auto hostap_is_5ghz = (radio_wifi_channel.get_freq_type() == eFreqType::FREQ_5G);
-            if (!force_signal_strength_decision &&
-                !database.settings_client_optimal_path_roaming_prefer_signal_strength()) {
+            if (!force_signal_strength_decision && !compare_beacon_reports_by_signal()) {
                 // Get sta capabilities
                 TASK_LOG(DEBUG) << "getting capabilities for sta_mac " << sta_mac << " on band "
                                 << (hostap_is_5ghz ? "5GHz" : "2.4GHz");
@@ -895,8 +895,7 @@ void optimal_path_task::work()
             chosen_hostap          = chosen_hostap_below_cutoff;
         }
 
-        if (force_signal_strength_decision ||
-            database.settings_client_optimal_path_roaming_prefer_signal_strength()) {
+        if (force_signal_strength_decision || compare_beacon_reports_by_signal()) {
             if (best_dl_rssi_5g > best_dl_rssi_2g) {
                 chosen_hostap = best_dl_rssi_hostap_5g;
                 best_dl_rssi  = best_dl_rssi_5g;
@@ -907,8 +906,15 @@ void optimal_path_task::work()
         }
 
         if (chosen_hostap.empty() || (chosen_hostap == current_hostap)) {
-            LOG_CLI(DEBUG, "optimal_path_task:"
-                               << " could not find a better path for sta " << sta_mac << std::endl);
+            TASK_LOG(INFO) << "no better access point for " << sta_mac << " than "
+                           << current_hostap << " (beacon reports, best 5 GHz '"
+                           << best_dl_rssi_hostap_5g << "' " << best_dl_rssi_5g
+                           << " dBm, 2.4 GHz '" << best_dl_rssi_hostap_2g << "' "
+                           << best_dl_rssi_2g << " dBm, by "
+                           << (force_signal_strength_decision || compare_beacon_reports_by_signal()
+                                   ? "signal"
+                                   : "PHY rate")
+                           << ")";
             database.dm_uint64_param_one_up(station->dm_path + ".MultiAPSTA.SteeringSummaryStats",
                                             "NoCandidateAPFailures");
             database.dm_uint64_param_one_up(DATAELEMENTS_ROOT_DM
@@ -918,7 +924,7 @@ void optimal_path_task::work()
         } else {
             chosen_bssid =
                 database.get_bss_by_ssid(tlvf::mac_from_string(chosen_hostap), current_hostap_ssid);
-            if (!database.settings_client_optimal_path_roaming_prefer_signal_strength()) {
+            if (!compare_beacon_reports_by_signal()) {
                 // The following log print is used by the automated testing
                 // Please do NOT change
                 LOG_CLI(DEBUG, "optimal_path_task: Found a better optimized path for the client."
@@ -1851,7 +1857,14 @@ bool optimal_path_task::compare_by_signal()
 {
     return son::roaming::compare_candidates_by_signal(
         database.settings_client_optimal_path_roaming_prefer_signal_strength(),
-        m_rssi_from_link_metrics);
+        m_rssi_from_link_metrics, m_below_mesh_threshold);
+}
+
+bool optimal_path_task::compare_beacon_reports_by_signal()
+{
+    return son::roaming::compare_candidates_by_signal(
+        database.settings_client_optimal_path_roaming_prefer_signal_strength(), false,
+        m_below_mesh_threshold);
 }
 
 int optimal_path_task::downlink_correction(const std::string &candidate)

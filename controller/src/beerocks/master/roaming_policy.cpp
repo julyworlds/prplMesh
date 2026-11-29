@@ -150,9 +150,10 @@ bool standard_unassoc_candidate(bool agent_is_prplmesh, bool advertises_on_chann
            radio_channel == client_channel && learned_usable;
 }
 
-bool compare_candidates_by_signal(bool prefer_signal_strength, bool rssi_from_link_metrics)
+bool compare_candidates_by_signal(bool prefer_signal_strength, bool rssi_from_link_metrics,
+                                  bool below_mesh_threshold)
 {
-    return prefer_signal_strength || rssi_from_link_metrics;
+    return prefer_signal_strength || rssi_from_link_metrics || below_mesh_threshold;
 }
 
 bool link_metric_rssi_dbm(uint8_t raw, bool reporter_is_prplmesh, int &dbm)

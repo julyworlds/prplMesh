@@ -727,6 +727,9 @@ public:
         settings.health_check &= config_.load_health_check;
         settings.service_fairness &= config_.load_service_fairness;
         settings.daisy_chaining_disabled &= config_.daisy_chaining_disabled;
+        // Off by default, on from the configuration (otherwise only NBAPI turned it on).
+        settings.client_optimal_path_roaming_prefer_signal_strength =
+            config_.load_optimal_path_roaming_prefer_signal_strength;
     }
     ~db(){};
 

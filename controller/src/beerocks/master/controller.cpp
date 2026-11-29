@@ -2589,7 +2589,7 @@ bool Controller::handle_tlv_associated_sta_link_metrics(const sMacAddr &src_mac,
                           << attempt.failed + 1 << ", next in "
                           << son::roaming::steer_backoff_seconds(attempt.failed) << " s)";
                 auto new_task = std::make_shared<optimal_path_task>(
-                    database, cmdu_tx, m_task_pool, sta_mac_str, 0, "roaming candidate");
+                    database, cmdu_tx, m_task_pool, sta_mac_str, 0, "roaming candidate", true);
                 m_task_pool.add_task(new_task);
             } else if (decision == son::roaming::eDecision::SUGGEST) {
                 next_check = now + std::chrono::seconds(son::roaming::steer_backoff_seconds(0));
