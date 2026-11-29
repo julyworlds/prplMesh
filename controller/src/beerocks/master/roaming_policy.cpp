@@ -424,7 +424,9 @@ uint8_t mesh_threshold_rcpi(const sMeshLink &link)
     if (link.radio_is_24g) {
         manual = link.manual_24g_dbm
                      ? link.manual_24g_dbm
-                     : (link.manual_dbm ? link.manual_dbm + link.band_delta_db : 0);
+                     : (link.manual_dbm
+                            ? link.manual_dbm + link.band_delta_db - link.margin_24g_db
+                            : 0);
     } else {
         manual = link.manual_dbm;
     }
@@ -453,6 +455,9 @@ uint8_t mesh_threshold_rcpi(const sMeshLink &link)
         threshold += link.band_delta_db;
     } else if (!link.radio_is_24g && link_is_24g) {
         threshold -= link.band_delta_db;
+    }
+    if (link.radio_is_24g) {
+        threshold -= link.margin_24g_db;
     }
     threshold = std::max(MESH_ROAMING_THRESHOLD_MIN_DBM, threshold);
     threshold = std::min(threshold, 0); // RCPI tops out at 0 dBm

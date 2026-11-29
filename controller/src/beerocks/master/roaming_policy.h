@@ -468,6 +468,11 @@ struct sMeshLink {
     int manual_24g_dbm = 0;
     /** roaming_hysteresis_percent_bonus: how far past the link a client must be. */
     int margin_percent = 10;
+    /**
+     * roaming_24g_margin_db: 2.4 GHz clients are evaluated this much later
+     * than 5 GHz ones at the same place (less noise on a narrower channel).
+     */
+    int margin_24g_db = 0;
 };
 
 constexpr int MESH_ROAMING_THRESHOLD_MIN_DBM      = -80;
