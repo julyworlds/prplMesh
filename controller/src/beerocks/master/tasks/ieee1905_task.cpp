@@ -7,6 +7,7 @@
  */
 
 #include "ieee1905_task.h"
+#include "ieee1905_discovery.h"
 
 #include <bcl/network/network_utils.h>
 #include <tlvf/ieee_1905_1/tlv1905NeighborDevice.h>
@@ -926,10 +927,14 @@ bool ieee1905_task::handle_topology_response(const sMacAddr &src_mac,
     auto &al    = al_it->second;
     auto &db_al = database.ieee1905_network->al[al_mac];
 
-    const bool first_local_response = (al_mac == database.get_local_bridge_mac()) && !db_al.dm_path;
+    const bool first_local_response = is_first_local_topology_response(
+        al_mac == database.get_local_bridge_mac(),
+        al.first_topology_query_deadline != time_point::max());
     if (first_local_response) {
         if (!materialize_local_al()) {
-            return false;
+            // The data model is optional (there is none without NBAPI): the AL is
+            // known all the same, and rejecting its response would query it forever.
+            LOG(WARNING) << "Local AL " << al_mac << " is not in the data model";
         }
 
         if (!query_sender->send_higher_layer_query(al_mac, cmdu_tx)) {
