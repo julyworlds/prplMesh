@@ -102,6 +102,17 @@ void association_handling_task::work()
             return;
         }
 
+        // Client monitoring is a prplMesh request: other agents (a TP-Link
+        // extender) never answer it, and their clients are followed through
+        // their EasyMesh metrics instead.
+        auto parent_agent = database.get_agent_by_bssid(tlvf::mac_from_string(new_hostap_mac));
+        if (parent_agent && !parent_agent->is_prplmesh) {
+            TASK_LOG(DEBUG) << "sta " << sta_mac << " is on " << parent_agent->al_mac
+                            << ", not a prplMesh agent: no client monitoring to start";
+            finish();
+            return;
+        }
+
         LOG(DEBUG) << "START_MONITORING_REQUEST hostap_mac=" << new_hostap_mac << " sta_mac "
                    << sta_mac;
 
