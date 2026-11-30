@@ -1384,7 +1384,7 @@ std::string db::get_sta_parent(const std::string &mac)
 {
     std::shared_ptr<Station> pSta = get_station(tlvf::mac_from_string(mac));
     if (!pSta) {
-        LOG(WARNING) << "station " << mac << "does not exist!";
+        LOG(DEBUG) << "station " << mac << " does not exist";
         return std::string();
     }
     return pSta->parent_mac;
@@ -6401,7 +6401,7 @@ bool db::dm_set_sta_link_metrics(const sMacAddr &sta_mac, uint32_t downlink_est_
     bool ret_val = true;
     auto station = get_station(sta_mac);
     if (!station) {
-        LOG(ERROR) << "Failed to get station on db with mac: " << sta_mac;
+        LOG(DEBUG) << "Failed to get station on db with mac: " << sta_mac;
         return false;
     }
 
@@ -8358,7 +8358,7 @@ bool db::dm_set_sta_extended_link_metrics(
     bool ret_val = true;
     auto station = get_station(sta_mac);
     if (!station) {
-        LOG(ERROR) << "Failed to get station on db with mac: " << sta_mac;
+        LOG(DEBUG) << "Failed to get station on db with mac: " << sta_mac;
         return false;
     }
 
@@ -8401,7 +8401,7 @@ bool db::dm_set_sta_traffic_stats(const sMacAddr &sta_mac, sAssociatedStaTraffic
     bool ret_val = true;
     auto station = get_station(sta_mac);
     if (!station) {
-        LOG(ERROR) << "Failed to get station on db with mac: " << sta_mac;
+        LOG(DEBUG) << "Failed to get station on db with mac: " << sta_mac;
         return false;
     }
 
@@ -8456,7 +8456,7 @@ bool db::dm_set_affiliated_sta_metrics(const sMacAddr &sta_mac,
     bool ret_val = true;
     auto station = get_station(sta_mac);
     if (!station) {
-        LOG(ERROR) << "Failed to get station on db with mac: " << sta_mac;
+        LOG(DEBUG) << "Failed to get station on db with mac: " << sta_mac;
         return false;
     }
 

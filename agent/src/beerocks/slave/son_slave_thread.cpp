@@ -1075,7 +1075,9 @@ bool slave_thread::handle_cmdu(int fd, ieee1905_1::CmduMessageRx &cmdu_rx)
         auto beerocks_header = message_com::parse_intel_vs_message(cmdu_rx);
 
         if (!beerocks_header) {
-            LOG(ERROR) << "Not a vendor specific message";
+            // A vendor specific message of another vendor (a TP-Link
+            // extender sends its own): not for us.
+            LOG(DEBUG) << "Vendor specific message of another vendor, ignored";
             return false;
         }
 
@@ -1142,7 +1144,9 @@ bool slave_thread::handle_cmdu_from_broker(uint32_t iface_index, const sMacAddr 
         auto beerocks_header = message_com::parse_intel_vs_message(cmdu_rx);
 
         if (!beerocks_header) {
-            LOG(ERROR) << "Not a vendor specific message";
+            // A vendor specific message of another vendor (a TP-Link
+            // extender sends its own): not for us.
+            LOG(DEBUG) << "Vendor specific message of another vendor, ignored";
             return false;
         }
 

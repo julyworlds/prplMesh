@@ -3061,6 +3061,12 @@ bool Controller::handle_tlv_associated_sta_traffic_stats(const sMacAddr &src_mac
         stats.m_rx_packets_error     = sta_traffic_stat->rx_packets_error();
         stats.m_tx_packets_error     = sta_traffic_stat->tx_packets_error();
 
+        // Agents report clients the controller adds a moment later (at
+        // start, from their topology): nothing to store yet.
+        if (!database.get_station(sta_traffic_stat->sta_mac())) {
+            LOG(DEBUG) << "Traffic stats for unknown STA " << sta_traffic_stat->sta_mac();
+            continue;
+        }
         if (!database.dm_set_sta_traffic_stats(sta_traffic_stat->sta_mac(), stats)) {
             LOG(ERROR) << "Failed to set traffic stats for STA:" << sta_traffic_stat->sta_mac();
             ret_val = false;
