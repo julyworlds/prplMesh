@@ -451,7 +451,9 @@ bool mon_wlan_hal_nl80211::sta_beacon_11k_request(const std::string &vap_iface_n
             }
         }
         if (!retried) {
-            LOG(ERROR) << __func__ << " failed";
+            // No mode accepted: the station doesn't do beacon reports.
+            LOG(DEBUG) << __func__ << " refused for " << tlvf::mac_to_string(req.sta_mac.oct)
+                       << ": no beacon report support";
             return false;
         }
     }

@@ -613,8 +613,11 @@ bool base_wlan_hal_nl80211::wpa_ctrl_send_msg(const std::string &cmd, const std:
     }
 
     if ((!strncmp(buffer, "FAIL", 4)) || (!strncmp(buffer, "UNKNOWN", 7))) {
+        // hostapd refuses beacon requests to stations that don't advertise
+        // beacon reports: expected, the caller tries other modes.
+        bool expected = cmd.compare(0, 10, "REQ_BEACON") == 0;
         LOG(DEBUG) << std::endl << "cmd failed: " << cmd;
-        LOG(WARNING) << std::endl << "reply: " << buffer;
+        LOG_IF(!expected, WARNING) << std::endl << "reply: " << buffer;
         return false;
     }
 
