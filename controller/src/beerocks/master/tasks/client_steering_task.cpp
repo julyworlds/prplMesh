@@ -94,7 +94,9 @@ void client_steering_task::work()
     case FINALIZE: {
         auto client = m_database.get_station(tlvf::mac_from_string(m_sta_mac));
         if (!client) {
-            TASK_LOG(ERROR) << "client " << m_sta_mac << " not found";
+            // It left the network meanwhile (or joined another SSID, where a
+            // phone has another MAC): nothing to finalize.
+            TASK_LOG(INFO) << "client " << m_sta_mac << " left the network after the steer";
             finish();
             break;
         }
@@ -462,7 +464,7 @@ void client_steering_task::print_steering_info()
 
     auto client = m_database.get_station(tlvf::mac_from_string(m_sta_mac));
     if (!client) {
-        LOG(ERROR) << "Client " << m_sta_mac << " is not found";
+        LOG(DEBUG) << "Client " << m_sta_mac << " is no longer in the network";
         return;
     }
 
@@ -534,7 +536,7 @@ void client_steering_task::handle_task_end()
 {
     auto client = m_database.get_station(tlvf::mac_from_string(m_sta_mac));
     if (!client) {
-        LOG(ERROR) << "Client " << m_sta_mac << " is not found";
+        LOG(DEBUG) << "Client " << m_sta_mac << " is no longer in the network";
         return;
     }
 
