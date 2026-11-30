@@ -377,15 +377,6 @@ constexpr int SILENT_STATION_QUERY_SEC  = 120;
 bool station_may_have_left(bool agent_reports_departures, bool agent_reports_link_metrics,
                            int silent_sec);
 
-/**
- * Global operating class of the 20 MHz channel @a channel (a primary
- * channel), 0 if unknown. Beacon requests and neighbor reports name the
- * primary channel with it: clients don't all handle the classes of wider
- * channels (a Pixel answers a beacon request for class 83, channel 2 at 40
- * MHz, with a measurement of its own channel instead).
- */
-uint8_t op_class_20mhz(int channel, bool is_6ghz = false);
-
 /** A BSS a radio heard in a channel scan and its signal (dBm). */
 struct ScanNeighbor {
     std::string bssid;

@@ -496,9 +496,17 @@ void optimal_path_task::work()
                     }
                     measurement_request.bssid   = tlvf::mac_from_string(vap_mac);
                     measurement_request.channel = ap_wifi_channel.get_channel();
-                    measurement_request.op_class = son::roaming::op_class_20mhz(
-                        ap_wifi_channel.get_channel(),
-                        ap_wifi_channel.get_freq_type() == beerocks::FREQ_6G);
+                    // The 20 MHz class of the primary channel, which every
+                    // client understands: a Pixel asked for class 83 (a 40
+                    // MHz AP on channel 2) measured only its own channel.
+                    measurement_request.op_class =
+                        ap_wifi_channel.get_freq_type() == beerocks::FREQ_6G
+                            ? 0
+                            : son::roaming::op_class_20mhz(ap_wifi_channel.get_channel());
+                    if (!measurement_request.op_class) {
+                        measurement_request.op_class =
+                            database.get_radio_operating_class(tlvf::mac_from_string(ap_mac));
+                    }
                     measurement_request.expected_reports_count = 1;
 
                     /////////////// FOR DEBUG ONLY ////////////////
