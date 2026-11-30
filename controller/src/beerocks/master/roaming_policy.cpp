@@ -545,31 +545,5 @@ bool station_may_have_left(bool agent_reports_departures, bool agent_reports_lin
            silent_sec >= SILENT_STATION_SEC;
 }
 
-uint8_t op_class_20mhz(int channel, bool is_6ghz)
-{
-    if (is_6ghz) {
-        return (channel >= 1 && channel <= 233) ? 131 : 0;
-    }
-    if (channel >= 1 && channel <= 13) {
-        return 81;
-    }
-    if (channel == 14) {
-        return 82;
-    }
-    if (channel >= 36 && channel <= 48) {
-        return 115;
-    }
-    if (channel >= 52 && channel <= 64) {
-        return 118;
-    }
-    if (channel >= 100 && channel <= 144) {
-        return 121;
-    }
-    if (channel >= 149 && channel <= 177) {
-        return 125;
-    }
-    return 0;
-}
-
 } // namespace roaming
 } // namespace son
