@@ -382,27 +382,31 @@ TEST(mesh_threshold, wireless_link_minus_ten_percent)
     // Evaluated once clearly past the other agent: the link at -51 dBm, the
     // client below -56 dBm.
     sMeshLink l;
+    l.above_link_percent = -10; // the former default
     l.have_link        = true;
     l.link_rssi_dbm    = -51;
     l.connected_agents = 2;
     EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -56);
 }
 
-TEST(mesh_threshold, margin_follows_the_hysteresis_setting)
+TEST(mesh_threshold, follows_the_above_link_setting)
 {
     sMeshLink l;
     l.have_link        = true;
     l.link_rssi_dbm    = -50;
     l.connected_agents = 2;
-    l.margin_percent   = 20;
+    l.above_link_percent = -20;
     EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -60);
-    l.margin_percent = 0;
+    l.above_link_percent = 0;
     EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -50);
+    l.above_link_percent = 3;
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -48);
 }
 
 TEST(mesh_threshold, band_adjusted_on_24ghz)
 {
     sMeshLink l;
+    l.above_link_percent = -10; // the former default
     l.have_link        = true;
     l.link_rssi_dbm    = -51;
     l.radio_is_24g     = true;
@@ -509,6 +513,7 @@ TEST(mesh_link_rssi, jumpy_samples_of_a_steady_link_do_not_resend_the_policy)
         n++;
         r.add(s);
         sMeshLink l;
+        l.above_link_percent = -10;
         l.have_link        = true;
         l.link_rssi_dbm    = r.dbm();
         l.connected_agents = 2;
@@ -541,6 +546,7 @@ namespace {
 sMeshLink measured_link(bool radio_is_24g)
 {
     sMeshLink l;
+    l.above_link_percent = -10; // the former default
     l.have_link        = true;
     l.link_rssi_dbm    = -51;
     l.radio_is_24g     = radio_is_24g;
@@ -1063,6 +1069,7 @@ TEST(mesh_threshold_24g, evaluated_later_than_5ghz_at_the_same_place)
     // Link at -50 dBm: 5 GHz -55 dBm; the same place on 2.4 GHz is -47 dBm,
     // and with 6 dB of margin a 2.4 GHz client waits until -53 dBm.
     sMeshLink l;
+    l.above_link_percent = -10; // the former default
     l.have_link        = true;
     l.link_rssi_dbm    = -50;
     l.connected_agents = 2;
@@ -1157,7 +1164,7 @@ TEST(scan_links, scan_link_feeds_the_threshold_like_any_link)
     sMeshLink link;
     link.have_link      = true;
     link.link_rssi_dbm  = dbm;
-    link.margin_percent = 10;
+    link.above_link_percent = -10;
     EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(link)), -64);
 }
 
@@ -1212,4 +1219,24 @@ TEST(btm_quick_retry, other_answers_keep_the_backoff)
     EXPECT_FALSE(btm_quick_retry(1, false)); // unspecified rejection
     EXPECT_FALSE(btm_quick_retry(2, false)); // insufficient beacons
     EXPECT_FALSE(btm_quick_retry(8, false)); // leaving the ESS
+}
+
+TEST(mesh_threshold, three_percent_above_the_link_by_default)
+{
+    // A client by the router hears the extender about as well as the router
+    // does (-50 dBm): it must be evaluated, so the threshold is a little
+    // above the link.
+    sMeshLink l;
+    l.have_link        = true;
+    l.link_rssi_dbm    = -50;
+    l.connected_agents = 2;
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -48);
+    l.link_rssi_dbm = -47;
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -46);
+    // 2.4 GHz radio: band delta and its extra margin as before
+    l.link_rssi_dbm = -50;
+    l.radio_is_24g  = true;
+    l.band_delta_db = 8;
+    l.margin_24g_db = 6;
+    EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -46);
 }

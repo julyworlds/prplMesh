@@ -532,8 +532,11 @@ struct sMeshLink {
      */
     int manual_dbm     = 0;
     int manual_24g_dbm = 0;
-    /** roaming_hysteresis_percent_bonus: how far past the link a client must be. */
-    int margin_percent = 10;
+    /**
+     * roaming_threshold_above_link_percent: the threshold is the link signal
+     * plus this percentage of it (negative: below the link).
+     */
+    int above_link_percent = 3;
     /**
      * roaming_24g_margin_db: 2.4 GHz clients are evaluated this much later
      * than 5 GHz ones at the same place (less noise on a narrower channel).
@@ -548,10 +551,13 @@ constexpr int MESH_ROAMING_FALLBACK_THRESHOLD_DBM = -65;
  * Roaming threshold of a radio (RCPI), 0 if none.
  *
  * A client the agent hears as weakly as its nearest mesh agent is about as
- * far away as that agent; it is evaluated once it is clearly past that point,
- * well into the other agent's area: the RSSI of the mesh link minus
- * margin_percent of it (the hysteresis the decision itself gives the current
- * access point), -55 dBm for a link at -50 dBm. 2.4 GHz is band adjusted,
+ * far away as that agent: next to it, a client is about as close to the
+ * other agent too. It is evaluated a little before that point, so that one
+ * standing by the other agent is: the RSSI of the mesh link plus
+ * above_link_percent of it, -48 dBm for a link at -50 dBm with 3 %. The
+ * evaluation then compares what the client hears, and the hysteresis of the
+ * decision keeps it where it is unless the other access point is clearly
+ * better. 2.4 GHz is band adjusted,
  * floored, and without a wireless link (wired backhaul) the configured value
  * or a fallback is used. A threshold set by hand for the agent replaces all
  * of that.

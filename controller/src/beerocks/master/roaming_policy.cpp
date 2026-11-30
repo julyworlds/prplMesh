@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <deque>
+#include <cmath>
 #include <set>
 
 namespace son {
@@ -447,8 +448,8 @@ uint8_t mesh_threshold_rcpi(const sMeshLink &link)
         threshold   = MESH_ROAMING_FALLBACK_THRESHOLD_DBM;
         link_is_24g = false;
     } else {
-        int margin = (std::abs(link.link_rssi_dbm) * std::max(0, link.margin_percent) + 50) / 100;
-        threshold  = link.link_rssi_dbm - margin;
+        int margin = int(std::lround(std::abs(link.link_rssi_dbm) * link.above_link_percent / 100.0));
+        threshold  = link.link_rssi_dbm + margin;
     }
 
     // 2.4 GHz loses less signal over the same distance.
