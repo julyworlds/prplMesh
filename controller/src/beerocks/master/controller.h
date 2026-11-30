@@ -785,6 +785,8 @@ private:
     struct sRoamingAttempts {
         sMacAddr bssid;
         int failed = 0;
+        /** The quick retry after a "target unknown" rejection was used. */
+        bool quick_retry = false;
     };
     std::unordered_map<sMacAddr, sRoamingAttempts> m_roaming_attempts;
     /** Suggestions to clients that can't be measured, per client (see roaming_policy.h). */

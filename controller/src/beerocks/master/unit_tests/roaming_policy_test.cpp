@@ -1191,3 +1191,25 @@ TEST(op_class_20mhz, wide_aps_are_asked_by_their_primary_channel)
     EXPECT_EQ(op_class_20mhz(9), 81);
     EXPECT_EQ(op_class_20mhz(36), 115);
 }
+
+// A quick retry after a client rejects a transition to a BSS it doesn't know.
+
+TEST(btm_quick_retry, target_unknown_to_the_client)
+{
+    EXPECT_TRUE(btm_quick_retry(6, false)); // candidate list provided (Pixel)
+    EXPECT_TRUE(btm_quick_retry(7, false)); // no suitable candidates
+}
+
+TEST(btm_quick_retry, only_once)
+{
+    EXPECT_FALSE(btm_quick_retry(6, true));
+    EXPECT_FALSE(btm_quick_retry(7, true));
+}
+
+TEST(btm_quick_retry, other_answers_keep_the_backoff)
+{
+    EXPECT_FALSE(btm_quick_retry(0, false)); // accepted
+    EXPECT_FALSE(btm_quick_retry(1, false)); // unspecified rejection
+    EXPECT_FALSE(btm_quick_retry(2, false)); // insufficient beacons
+    EXPECT_FALSE(btm_quick_retry(8, false)); // leaving the ESS
+}
