@@ -543,7 +543,9 @@ bool Controller::handle_cmdu(int fd, uint32_t iface_index, const sMacAddr &dst_m
     if (vendor_specific) {
         auto beerocks_header = beerocks::message_com::parse_intel_vs_message(cmdu_rx);
         if (!beerocks_header) {
-            LOG(ERROR) << "Not a vendor specific message";
+            // A vendor specific message of another vendor (a TP-Link
+            // extender sends its own): not for us.
+            LOG(DEBUG) << "Vendor specific message of another vendor, ignored";
             return false;
         }
         switch (beerocks_header->action()) {
