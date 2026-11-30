@@ -377,6 +377,18 @@ constexpr int SILENT_STATION_QUERY_SEC  = 120;
 bool station_may_have_left(bool agent_reports_departures, bool agent_reports_link_metrics,
                            int silent_sec);
 
+/**
+ * A client that rejects a BSS transition because the target isn't among the
+ * BSSs it knows (BTM status 6, "candidate list provided", or 7, "no suitable
+ * candidates") usually scans the candidates' channels right then: one
+ * evaluation this soon after finds it knowing the target (a Pixel rejected
+ * twice, 3 minutes apart, and accepted the third time). Once per client and
+ * BSS; later rejections keep the usual backoff.
+ */
+constexpr int BTM_QUICK_RETRY_SEC = 20;
+
+bool btm_quick_retry(int btm_status_code, bool already_retried);
+
 /** A BSS a radio heard in a channel scan and its signal (dBm). */
 struct ScanNeighbor {
     std::string bssid;

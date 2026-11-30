@@ -545,5 +545,10 @@ bool station_may_have_left(bool agent_reports_departures, bool agent_reports_lin
            silent_sec >= SILENT_STATION_SEC;
 }
 
+bool btm_quick_retry(int btm_status_code, bool already_retried)
+{
+    return !already_retried && (btm_status_code == 6 || btm_status_code == 7);
+}
+
 } // namespace roaming
 } // namespace son

@@ -2040,6 +2040,20 @@ bool Controller::handle_cmdu_1905_client_steering_btm_report_message(
 
     if (status_code != wfa_map::tlvSteeringBTMReport::ACCEPT) {
         LOG(DEBUG) << "sta " << client_mac << " rejected BSS steer request";
+
+        // Rejected for not knowing the target: it is scanning for it now,
+        // evaluate it again shortly (once) instead of after the backoff.
+        auto attempt = m_roaming_attempts.find(client->mac);
+        if (attempt != m_roaming_attempts.end() &&
+            son::roaming::btm_quick_retry(int(status_code), attempt->second.quick_retry)) {
+            attempt->second.quick_retry = true;
+            m_roaming_next_check[client->mac] =
+                std::chrono::steady_clock::now() +
+                std::chrono::seconds(son::roaming::BTM_QUICK_RETRY_SEC);
+            LOG(INFO) << "sta " << client_mac << " rejected the transition (status "
+                      << int(status_code) << ": target unknown to it), evaluating again in "
+                      << son::roaming::BTM_QUICK_RETRY_SEC << " s";
+        }
         LOG(DEBUG) << "killing roaming task";
 
         m_task_pool.kill_task(client->roaming_task_id);
