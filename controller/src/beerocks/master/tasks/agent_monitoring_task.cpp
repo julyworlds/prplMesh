@@ -505,23 +505,6 @@ void agent_monitoring_task::publish_mesh_thresholds()
 
 void agent_monitoring_task::update_neighbor_reports()
 {
-    // 20 MHz global operating class of a primary channel.
-    auto op_class_of = [](int chan) -> uint8_t {
-        if (chan >= 1 && chan <= 13)
-            return 81;
-        if (chan == 14)
-            return 82;
-        if (chan >= 36 && chan <= 48)
-            return 115;
-        if (chan >= 52 && chan <= 64)
-            return 118;
-        if (chan >= 100 && chan <= 144)
-            return 121;
-        if (chan >= 149 && chan <= 165)
-            return 125;
-        return 0;
-    };
-
     auto agents = database.get_all_connected_agents();
     for (const auto &local : agents) {
         if (!local || !local->is_prplmesh) {
@@ -570,7 +553,7 @@ void agent_monitoring_task::update_neighbor_reports()
                             string_utils::copy_string(params.ssid, rbss->ssid.c_str(),
                                                       sizeof(params.ssid));
                             bool is_5g                  = chan > 14;
-                            params.op_class             = op_class_of(chan);
+                            params.op_class             = son::roaming::op_class_20mhz(chan);
                             params.channel              = chan;
                             params.phy_type             = is_5g ? 9 : 7; // VHT : HT
                             params.ap_reachabilty       = 3;             // reachable

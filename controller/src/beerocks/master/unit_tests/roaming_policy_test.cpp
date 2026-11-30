@@ -1181,3 +1181,35 @@ TEST(silent_station, agents_without_link_metrics_give_no_silence)
 {
     EXPECT_FALSE(station_may_have_left(false, false, 3600));
 }
+
+// Beacon requests name the primary channel with its 20 MHz class.
+
+TEST(op_class_20mhz, two_ghz)
+{
+    EXPECT_EQ(op_class_20mhz(1), 81);
+    EXPECT_EQ(op_class_20mhz(2), 81); // a 40 MHz AP on channel 2 is asked as class 81, not 83
+    EXPECT_EQ(op_class_20mhz(11), 81);
+    EXPECT_EQ(op_class_20mhz(13), 81);
+    EXPECT_EQ(op_class_20mhz(14), 82);
+}
+
+TEST(op_class_20mhz, five_ghz)
+{
+    EXPECT_EQ(op_class_20mhz(36), 115); // not 128 for an 80 MHz AP
+    EXPECT_EQ(op_class_20mhz(48), 115);
+    EXPECT_EQ(op_class_20mhz(52), 118);
+    EXPECT_EQ(op_class_20mhz(100), 121);
+    EXPECT_EQ(op_class_20mhz(144), 121);
+    EXPECT_EQ(op_class_20mhz(149), 125);
+    EXPECT_EQ(op_class_20mhz(165), 125);
+}
+
+TEST(op_class_20mhz, six_ghz_and_unknown)
+{
+    EXPECT_EQ(op_class_20mhz(5, true), 131);
+    EXPECT_EQ(op_class_20mhz(233, true), 131);
+    EXPECT_EQ(op_class_20mhz(0), 0);
+    EXPECT_EQ(op_class_20mhz(15), 0);
+    EXPECT_EQ(op_class_20mhz(200), 0);
+    EXPECT_EQ(op_class_20mhz(0, true), 0);
+}

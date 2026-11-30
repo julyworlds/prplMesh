@@ -172,8 +172,8 @@ void association_handling_task::work()
             }
         }
         measurement_request->params().channel = wifi_channel.get_channel();
-        measurement_request->params().op_class =
-            database.get_radio_operating_class(tlvf::mac_from_string(radio_mac));
+        measurement_request->params().op_class = son::roaming::op_class_20mhz(
+            wifi_channel.get_channel(), wifi_channel.get_freq_type() == beerocks::FREQ_6G);
         measurement_request->params().rand_ival = beerocks::
             BEACON_MEASURE_DEFAULT_RANDOMIZATION_INTERVAL; // random interval - specifies the upper bound of the random delay to be used prior to making the measurement, expressed in units of TUs [=1024usec]
         measurement_request->params().duration = beerocks::
