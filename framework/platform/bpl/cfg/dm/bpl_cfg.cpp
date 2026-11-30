@@ -140,6 +140,12 @@ bool cfg_get_roaming_scan_links(int &mode)
     return true;
 }
 
+bool cfg_get_roaming_threshold_above_link(int &percent)
+{
+    percent = 3;
+    return true;
+}
+
 bool cfg_get_agent_roaming_thresholds(std::vector<sAgentRoamingThreshold> &thresholds)
 {
     thresholds.clear();

@@ -1406,6 +1406,13 @@ bool cfg_get_roaming_24g_margin(int &margin_db);
  */
 bool cfg_get_roaming_scan_links(int &mode);
 
+/**
+ * @brief Roaming threshold relative to the mesh link: the signal at which an
+ * agent hears its nearest mesh agent plus this percentage of it; negative
+ * puts it below the link ("roaming_threshold_above_link_percent", default 3).
+ */
+bool cfg_get_roaming_threshold_above_link(int &percent);
+
 /** Roaming threshold of an agent set by hand ("agent" sections). */
 struct sAgentRoamingThreshold {
     /** AL MAC of the agent ("al_mac"). */
