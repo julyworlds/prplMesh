@@ -47,7 +47,7 @@ if (TARGET_PLATFORM STREQUAL "ugw")
 
 endif()
 
-add_executable(${PROJECT_NAME} ${beerocks_agent_sources})
+prplmesh_program(${PROJECT_NAME} ${MODULE_PATH}/beerocks_agent_main.cpp ${beerocks_agent_sources})
 target_include_directories(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 set_target_properties(${PROJECT_NAME} PROPERTIES LINK_FLAGS "-Wl,-z,defs")
 target_link_libraries(${PROJECT_NAME} rt dl bcl btl tlvf elpp btlvf bwl bpl nbapi multi_vendor ${LIBS})
@@ -61,9 +61,6 @@ if (ENABLE_NBAPI)
     find_package(libamxrt REQUIRED)
     target_link_libraries(${PROJECT_NAME} amxc amxd amxp libamxrt)
 endif()
-
-# Install
-install(TARGETS ${PROJECT_NAME} DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 # Tests
 if (BUILD_TESTS)

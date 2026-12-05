@@ -18,7 +18,7 @@ target_include_directories(ieee1905_transport_messages PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
     )
 
-add_executable(ieee1905_transport main.cpp)
+prplmesh_program(ieee1905_transport ${CMAKE_CURRENT_SOURCE_DIR}/main.cpp)
 
 if (TARGET_PLATFORM STREQUAL "rdkb")
     list(APPEND LINKED_LIBS breakpadwrapper)
@@ -28,7 +28,7 @@ target_link_libraries(ieee1905_transport PUBLIC ieee1905_transport_lib ${LINKED_
 
 
 
-install(TARGETS ieee1905_transport_messages ieee1905_transport_lib ieee1905_transport
+install(TARGETS ieee1905_transport_messages ieee1905_transport_lib
     ARCHIVE  DESTINATION ${CMAKE_INSTALL_LIBDIR}
     LIBRARY  DESTINATION ${CMAKE_INSTALL_LIBDIR}
     RUNTIME  DESTINATION ${CMAKE_INSTALL_BINDIR})
