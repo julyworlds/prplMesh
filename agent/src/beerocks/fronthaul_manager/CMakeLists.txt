@@ -36,11 +36,8 @@ if(${_feature_pre_association_steering_index} GREATER -1)
     list(APPEND fronthaul_manager_sources  ${RDKB_SOURCES})
 endif()
 
-add_executable(${PROJECT_NAME} ${fronthaul_manager_sources})
+prplmesh_program(${PROJECT_NAME} ${MODULE_PATH}/fronthaul_manager_main.cpp ${fronthaul_manager_sources})
 set_target_properties(${PROJECT_NAME} PROPERTIES LINK_FLAGS "-Wl,-z,defs")
 target_link_libraries(${PROJECT_NAME} bcl btlvf rt dl tlvf elpp bwl bpl mapfcommon ${LIBS})
-
-# Install
-install(TARGETS ${PROJECT_NAME} DESTINATION ${CMAKE_INSTALL_BINDIR})
 
 add_subdirectory("monitor/unit_tests")
