@@ -128,6 +128,15 @@ bool sta_wlan_hal_nl80211::connect(const std::string &ssid, const std::string &p
             LOG(DEBUG) << get_iface_name() << " already connected to " << status.bssid;
             return true;
         }
+        // A BSS wpa_supplicant hasn't seen can't be roamed to: keep the
+        // connection (callers may also pass a MAC that isn't an AP, such as
+        // the MAC address attribute of backhaul credentials).
+        char *bss_reply = nullptr;
+        if (!wpa_ctrl_send_msg("BSS " + bssid, &bss_reply) || !bss_reply || !*bss_reply) {
+            LOG(INFO) << get_iface_name() << " stays on " << status.bssid << ", " << bssid
+                      << " is not a known BSS";
+            return true;
+        }
         if (wpa_ctrl_send_msg("ROAM " + bssid)) {
             m_active_bssid.assign(bssid);
             m_active_channel = channel.first;
