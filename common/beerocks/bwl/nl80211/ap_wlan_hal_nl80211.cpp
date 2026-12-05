@@ -676,6 +676,13 @@ bool ap_wlan_hal_nl80211::set_channel(int chan, beerocks::eWiFiBandwidth bw, int
         return true;
     }
 
+    // An access point sharing its radio with the backhaul station is
+    // usually on the station's channel already: nothing to do then.
+    if (refresh_radio_info() && m_radio_info.channel == chan) {
+        LOG(DEBUG) << "Already on channel " << chan;
+        return true;
+    }
+
     // Load hostapd config for the radio
     prplmesh::hostapd::Configuration conf = load_hostapd_config(m_radio_info.iface_name);
     if (!conf) {
@@ -736,11 +743,14 @@ bool ap_wlan_hal_nl80211::set_channel(int chan, beerocks::eWiFiBandwidth bw, int
         return false;
     }
 
-    // make hostapd reload its configuration file:
+    // make hostapd reload its configuration file. The hostapd of stock
+    // OpenWrt has no such command (netifd configures it): there the access
+    // point follows the channel of the backhaul station on the same radio,
+    // so carry on rather than failing the whole radio.
     const std::string cmd{"UPDATE "};
     if (!wpa_ctrl_send_msg(cmd)) {
-        LOG(ERROR) << "'" << cmd << "' command to hostapd failed";
-        return false;
+        LOG(WARNING) << "'" << cmd << "' command to hostapd failed, channel " << chan
+                     << " not applied";
     }
 
     LOG(DEBUG) << "set_channel done";
