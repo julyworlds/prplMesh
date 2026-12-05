@@ -132,6 +132,29 @@ static bool parse_openwrt_phy_ifname(const std::string &iface, int &radio, int &
     return true;
 }
 
+// The EasyMesh setup page names the BSS prplMesh manages on radio N
+// "pm-radio<N>-ap", so it never collides with the phy<N>-ap<M> names OpenWrt
+// gives to the other networks of the device.
+static const std::string prplmesh_ifname_prefix("pm-radio");
+static const std::string prplmesh_ifname_suffix("-ap");
+
+static bool parse_prplmesh_ifname(const std::string &iface, int &radio)
+{
+    auto &prefix = prplmesh_ifname_prefix;
+    auto &suffix = prplmesh_ifname_suffix;
+    if (iface.size() <= prefix.size() + suffix.size() ||
+        iface.compare(0, prefix.size(), prefix) != 0 ||
+        iface.compare(iface.size() - suffix.size(), suffix.size(), suffix) != 0) {
+        return false;
+    }
+    auto radio_str = iface.substr(prefix.size(), iface.size() - prefix.size() - suffix.size());
+    if (radio_str.find_first_not_of("0123456789") != std::string::npos || radio_str.size() > 3) {
+        return false;
+    }
+    radio = std::stoi(radio_str);
+    return true;
+}
+
 utils::sIfaceVapIds utils::get_ids_from_iface_string(const std::string &iface)
 {
     utils::sIfaceVapIds ids;
@@ -151,6 +174,15 @@ utils::sIfaceVapIds utils::get_ids_from_iface_string(const std::string &iface)
             return ids;
         }
         ids.vap_id = phy_bss;
+        return ids;
+    }
+
+    int pm_radio;
+    if (parse_prplmesh_ifname(iface, pm_radio)) {
+        ids.iface_prefix = prplmesh_ifname_prefix;
+        ids.iface_sep    = '-';
+        ids.iface_id     = pm_radio;
+        ids.vap_id       = 0;
         return ids;
     }
 
@@ -216,6 +248,13 @@ std::string utils::get_iface_string_from_iface_vap_ids(const std::string &iface,
         LOG(ERROR) << "function input is not valid! iface=" << iface << ", vap_id=" << int(vap_id);
     } else if (vap_id == iface_ids.vap_id) {
         ifname = iface;
+    } else if (iface_ids.iface_prefix == prplmesh_ifname_prefix) {
+        // Only the managed BSS has a name derived from the radio; the names of
+        // the other BSSes on the radio are unknown here.
+        if (vap_id <= 0) {
+            ifname = prplmesh_ifname_prefix + std::to_string(iface_ids.iface_id) +
+                     prplmesh_ifname_suffix;
+        }
     } else if (iface_ids.iface_prefix == "phy") {
         // phy<N>-ap<M>; the radio itself is addressed through its first BSS
         ifname = "phy" + std::to_string(iface_ids.iface_id) + "-ap" +

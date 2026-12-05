@@ -467,6 +467,12 @@ public:
             /** SSID of the BSS - empty if unconfigured. */
             std::string ssid;
 
+            /**
+             * Interface name of the BSS on the agent (e.g. pm-radio0-ap).
+             * Only prplMesh agents report it, empty otherwise.
+             */
+            std::string iface_name;
+
             /** True if the BSS supports Fronthaul connections */
             bool fronthaul = false;
 

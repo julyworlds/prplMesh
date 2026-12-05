@@ -3292,6 +3292,24 @@ bool db::is_vap_on_steer_list(const sMacAddr &bssid)
         return true;
     }
 
+    // The steer list is a comma separated list of interface names.
+    auto on_steer_list = [this](const std::string &name) {
+        for (const auto &entry : string_utils::str_split(config.load_steer_on_vaps, ',')) {
+            if (string_utils::trimmed_substr(entry) == name) {
+                return true;
+            }
+        }
+        return false;
+    };
+
+    // Use the interface name the agent reported for this BSS when there is one.
+    // Names can be anything (OpenWrt lets the user pick them), so they can't be
+    // derived from the radio interface name and the BSS index.
+    auto bss = get_bss(bssid);
+    if (bss && !bss->iface_name.empty()) {
+        return on_steer_list(bss->iface_name);
+    }
+
     auto vap_name = get_radio_iface_name(radio->radio_uid);
     if (vap_name == "INVALID") {
         LOG(ERROR) << "vap name is invalid for bssid " << bssid;
@@ -3311,12 +3329,8 @@ bool db::is_vap_on_steer_list(const sMacAddr &bssid)
         vap_id += iface_ids.vap_id;
     }
 
-    vap_name               = utils::get_iface_string_from_iface_vap_ids(vap_name, vap_id);
-    const auto &steer_vaps = config.load_steer_on_vaps;
-    if (steer_vaps.find(vap_name) == std::string::npos) {
-        return false;
-    }
-    return true;
+    vap_name = utils::get_iface_string_from_iface_vap_ids(vap_name, vap_id);
+    return !vap_name.empty() && on_steer_list(vap_name);
 }
 
 std::string db::get_bss_by_ssid(const sMacAddr &radio_mac, const std::string &ssid)

@@ -130,6 +130,13 @@ namespace son {
 
 namespace {
 
+/** Interface name an agent reported for a BSS; the field need not be NUL terminated. */
+std::string iface_name_from_vap_info(const beerocks_message::sVapInfo &vap_info)
+{
+    return std::string(vap_info.iface_name,
+                       strnlen(vap_info.iface_name, sizeof(vap_info.iface_name)));
+}
+
 const std::set<ieee1905_1::eMessageType> generic_ieee1905_message_types = {
     ieee1905_1::eMessageType::ACK_MESSAGE,
     ieee1905_1::eMessageType::HIGHER_LAYER_DATA_MESSAGE,
@@ -4380,6 +4387,7 @@ bool Controller::handle_cmdu_control_message(
         bss->enabled   = true;
         bss->fronthaul = notification->vap_info().fronthaul_vap;
         bss->backhaul  = notification->vap_info().backhaul_vap;
+        bss->iface_name = iface_name_from_vap_info(notification->vap_info());
 
         // update bml listeners
         bml_task::connection_change_event new_event;
@@ -4468,6 +4476,7 @@ bool Controller::handle_cmdu_control_message(
                 bss->update_vap_id(vap_id);
                 bss->fronthaul = notification->params().vaps[vap_id].fronthaul_vap;
                 bss->backhaul  = notification->params().vaps[vap_id].backhaul_vap;
+                bss->iface_name = iface_name_from_vap_info(notification->params().vaps[vap_id]);
 
                 vaps_info[vap_id].mac = vap_mac;
                 vaps_info[vap_id].ssid =

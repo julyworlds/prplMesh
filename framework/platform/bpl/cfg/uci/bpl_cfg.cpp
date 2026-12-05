@@ -532,17 +532,25 @@ int cfg_get_backhaul_vaps(char *backhaul_vaps_buf, const int buf_len) { return 0
 int cfg_get_beerocks_credentials(const int radio_dir, char ssid[BPL_SSID_LEN],
                                  char pass[BPL_PASS_LEN], char sec[BPL_SEC_LEN])
 {
-    int retVal = 0;
+    // libuci drops options set to '', so an unset SSID or key reads as
+    // missing: treat it as empty rather than failing the whole agent.
+    auto get_optional = [](const char *param, char *buf, size_t buf_len) {
+        if (cfg_get_prplmesh_param(param, buf, buf_len) < 0) {
+            buf[0] = '\0';
+        }
+    };
 
-    retVal |= cfg_get_prplmesh_param("ssid", ssid, BPL_SSID_LEN);
-    retVal |= cfg_get_prplmesh_param("mode_enabled", sec, BPL_SEC_LEN);
+    get_optional("ssid", ssid, BPL_SSID_LEN);
+    if (cfg_get_prplmesh_param("mode_enabled", sec, BPL_SEC_LEN) < 0) {
+        return RETURN_ERR;
+    }
     if (!strcmp(sec, "WEP-64") || !strcmp(sec, "WEP-128")) {
-        retVal |= cfg_get_prplmesh_param("wep_key", pass, BPL_PASS_LEN);
+        get_optional("wep_key", pass, BPL_PASS_LEN);
     } else {
-        retVal |= cfg_get_prplmesh_param("key_passphrase", pass, BPL_PASS_LEN);
+        get_optional("key_passphrase", pass, BPL_PASS_LEN);
     }
 
-    return retVal;
+    return RETURN_OK;
 }
 
 int cfg_get_security_policy()
