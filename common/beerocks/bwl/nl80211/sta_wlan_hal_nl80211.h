@@ -160,6 +160,12 @@ private:
     int add_network();
 
     /**
+     * @brief Returns the ID of the first network wpa_supplicant has (on OpenWrt
+     * the backhaul network netifd configured), or -1 if it has none.
+     */
+    int first_network_id();
+
+    /**
      * @brief Sets a network variable.
      *
      * Executes wpa_supplicant command SET_NETWORK to set a network variable value.

@@ -116,6 +116,54 @@ bool sta_wlan_hal_nl80211::connect(const std::string &ssid, const std::string &p
                << ", freq type = " << channel.second << ", Sec = " << nl80211_security_val(sec)
                << ", mem_only_psk=" << int(mem_only_psk);
 
+    // On OpenWrt netifd configures the backhaul network in wpa_supplicant
+    // and keeps owning it: use that network rather than replacing it, so the
+    // station never ends up without one (the scans here return no results,
+    // and the agent may stop at any point). The requested BSSID is only a
+    // preference, a roam when already connected.
+    ConnectionStatus status;
+    if (read_status(status) && is_connected(status.wpa_state)) {
+        update_status(status);
+        if (bssid.empty() || status.bssid == bssid) {
+            LOG(DEBUG) << get_iface_name() << " already connected to " << status.bssid;
+            return true;
+        }
+        if (wpa_ctrl_send_msg("ROAM " + bssid)) {
+            m_active_bssid.assign(bssid);
+            m_active_channel = channel.first;
+            return true;
+        }
+        LOG(WARNING) << "Roaming " << get_iface_name() << " to " << bssid
+                     << " failed, reconnecting";
+    }
+
+    // Back to the configured networks, without what a previous connection
+    // or roam pinned on them.
+    if (!wpa_ctrl_send_msg("RECONFIGURE")) {
+        LOG(ERROR) << "WPA command 'RECONFIGURE' failed on " << get_iface_name();
+        return false;
+    }
+    auto configured_id = first_network_id();
+    if (configured_id >= 0) {
+        if (!bssid.empty() && !set_network(configured_id, "bssid_hint", bssid)) {
+            LOG(WARNING) << "Can't prefer " << bssid << " on " << get_iface_name();
+        }
+        if (!wpa_ctrl_send_msg("RECONNECT")) {
+            LOG(ERROR) << "WPA command 'RECONNECT' failed on " << get_iface_name();
+            return false;
+        }
+        LOG(INFO) << get_iface_name() << " connecting with its configured network "
+                  << configured_id << (bssid.empty() ? "" : ", preferring " + bssid);
+        m_active_ssid.clear();
+        m_active_bssid.assign(bssid);
+        m_active_pass.clear();
+        m_active_channel    = channel.first;
+        m_active_network_id = configured_id;
+        return true;
+    }
+
+    // Nothing configured outside prplMesh: add a network of our own.
+    LOG(INFO) << get_iface_name() << " has no configured network, adding one";
     if (ssid.empty() || bssid.empty() || sec == WiFiSec::Invalid) {
         LOG(ERROR) << "Invalid params!";
         return false;
@@ -187,14 +235,9 @@ bool sta_wlan_hal_nl80211::disconnect()
         return true;
     }
 
-    // Connection status id must be the same as the active network id
-    if (m_active_network_id != connection_status.id) {
-        LOG(ERROR) << "Network id mismatch: m_active_network_id(" << m_active_network_id << ") != "
-                   << "connection_status.id(" << connection_status.id << ")";
-        return false;
-    }
-
-    const std::string cmd = "REMOVE_NETWORK " + std::to_string(m_active_network_id);
+    // Disconnect but keep the network: it may be the one netifd configured,
+    // which nothing would add back (connect() reconnects with it).
+    const std::string cmd = "DISCONNECT";
     if (!wpa_ctrl_send_msg(cmd)) {
         LOG(ERROR) << "WPA command '" << cmd << "' failed";
     }
@@ -386,6 +429,24 @@ bool sta_wlan_hal_nl80211::update_status()
 }
 
 bool sta_wlan_hal_nl80211::reassociate() { return wpa_ctrl_send_msg("REASSOCIATE"); }
+
+int sta_wlan_hal_nl80211::first_network_id()
+{
+    char *reply = nullptr;
+    if (!wpa_ctrl_send_msg("LIST_NETWORKS", &reply) || !reply) {
+        LOG(ERROR) << "WPA command 'LIST_NETWORKS' failed";
+        return -1;
+    }
+    // A header line, then "id<TAB>ssid<TAB>bssid<TAB>flags" per network
+    auto lines = beerocks::string_utils::str_split(reply, '\n');
+    for (size_t i = 1; i < lines.size(); i++) {
+        auto id = lines[i].substr(0, lines[i].find('\t'));
+        if (!id.empty() && id.find_first_not_of("0123456789") == std::string::npos) {
+            return beerocks::string_utils::stoi(id);
+        }
+    }
+    return -1;
+}
 
 int sta_wlan_hal_nl80211::add_network()
 {
