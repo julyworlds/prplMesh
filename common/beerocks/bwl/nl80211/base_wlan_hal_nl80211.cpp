@@ -660,7 +660,9 @@ bool base_wlan_hal_nl80211::wpa_ctrl_send_msg(const std::string &cmd,
 bool base_wlan_hal_nl80211::wpa_ctrl_send_msg(const std::string &cmd, char **reply,
                                               const std::string &ifname)
 {
-    if (!reply || !(*reply)) {
+    // Only the pointer has to be valid: *reply is set here (callers pass
+    // a nullptr char *).
+    if (!reply) {
         LOG(ERROR) << "Invalid reply pointer!";
         return false;
     }
