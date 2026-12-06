@@ -35,6 +35,7 @@
 #include "tasks/dynamic_channel_selection_task.h"
 
 #include <bcl/beerocks_backport.h>
+#include <algorithm>
 #include <bcl/beerocks_utils.h>
 #include <bcl/beerocks_version.h>
 #include <bcl/beerocks_wifi_channel.h>
@@ -300,6 +301,7 @@ bool Controller::start()
         [&](int fd, beerocks::EventLoop &loop) {
             request_scan_links();
             check_silent_stations();
+            check_24g_channels();
             // Allow tasks to execute up to 80% of the timer period
             m_task_pool.run_tasks(int(double(tasks_timer_period.count()) * 0.8));
             return true;
@@ -3320,6 +3322,8 @@ bool Controller::handle_cmdu_1905_operating_channel_report(const sMacAddr &src_m
         }
 
         database.dm_clear_empty_current_op_classes(ruid);
+
+        align_24g_channel(ruid);
     }
 
     for (const auto &spatial_reuse_report_tlv :
@@ -3337,6 +3341,146 @@ bool Controller::handle_cmdu_1905_operating_channel_report(const sMacAddr &src_m
     }
 
     return son_actions::send_cmdu_to_agent(src_mac, cmdu_tx, database);
+}
+
+void Controller::align_24g_channel(const sMacAddr &ruid)
+{
+    if (!database.config.follow_controller_24g_channel) {
+        return;
+    }
+
+    // The radio's channel is read directly: the database getter logs every call.
+    auto wifi_channel = [&](const sMacAddr &radio_uid) {
+        auto radio = database.get_radio_by_uid(radio_uid);
+        return radio ? radio->wifi_channel : beerocks::WifiChannel();
+    };
+    auto is_24g = [&](const sMacAddr &radio_uid) {
+        return wifi_channel(radio_uid).get_freq_type() == beerocks::eFreqType::FREQ_24G;
+    };
+    if (!is_24g(ruid)) {
+        return;
+    }
+
+    // The controller's own 2.4 GHz radio sets the channel.
+    std::shared_ptr<Agent> gateway;
+    sMacAddr gateway_radio = beerocks::net::network_utils::ZERO_MAC;
+    for (const auto &agent : database.get_all_connected_agents()) {
+        if (!agent->is_gateway) {
+            continue;
+        }
+        gateway = agent;
+        for (const auto &radio : agent->radios) {
+            if (is_24g(radio.first)) {
+                gateway_radio = radio.first;
+                break;
+            }
+        }
+        break;
+    }
+    if (!gateway || gateway_radio == beerocks::net::network_utils::ZERO_MAC) {
+        return;
+    }
+    const uint8_t channel = wifi_channel(gateway_radio).get_channel();
+    if (channel == 0) {
+        return;
+    }
+
+    constexpr uint8_t OPERATING_CLASS_24G_20MHZ = 81;
+    // An agent that moves back by itself is asked again after 5, 10, 20 and 40
+    // minutes, then every hour; one that stays for half an hour starts over.
+    constexpr auto RETRY_INTERVAL     = std::chrono::minutes(5);
+    constexpr auto MAX_RETRY_INTERVAL = std::chrono::minutes(60);
+    constexpr auto STABLE_TIME        = std::chrono::minutes(30);
+
+    auto align = [&](const sMacAddr &radio_uid) {
+        // Only the primary channel is compared: 20 MHz is asked for, but some
+        // agents (TP-Link) keep 40 MHz whatever they are asked, and the primary
+        // channel is the one the access points share the air on.
+        auto current   = wifi_channel(radio_uid);
+        auto now       = std::chrono::steady_clock::now();
+        auto requested = m_24g_align_requested.find(radio_uid);
+        if (current.get_channel() == channel || current.get_channel() == 0) {
+            if (requested != m_24g_align_requested.end() &&
+                now - requested->second.last >= STABLE_TIME) {
+                m_24g_align_requested.erase(requested);
+            }
+            return;
+        }
+        auto &request = m_24g_align_requested[radio_uid];
+        if (request.attempts > 0) {
+            auto interval = RETRY_INTERVAL * (1u << std::min(request.attempts - 1, 4u));
+            if (now - request.last < std::min<std::chrono::steady_clock::duration>(
+                                         interval, MAX_RETRY_INTERVAL)) {
+                return;
+            }
+        }
+        request.last = now;
+        request.attempts++;
+
+        LOG(INFO) << "2.4 GHz radio " << radio_uid << " is on channel "
+                  << int(current.get_channel()) << " "
+                  << beerocks::utils::convert_bandwidth_to_string(current.get_bandwidth())
+                  << ", asking it to move to the controller's channel " << int(channel)
+                  << " (request " << request.attempts << ")";
+
+        if (database.is_preference_reported_expired(radio_uid)) {
+            dynamic_channel_selection_r2_task::sPreferenceRequestEvent preference_event;
+            preference_event.radio_mac = radio_uid;
+            m_task_pool.push_event(
+                database.get_dynamic_channel_selection_r2_task_id(),
+                dynamic_channel_selection_r2_task::eEvent::REQUEST_NEW_PREFERENCE,
+                &preference_event);
+        }
+        dynamic_channel_selection_r2_task::sOnDemandChannelSelectionEvent selection_event;
+        selection_event.radio_mac       = radio_uid;
+        selection_event.channel         = channel;
+        selection_event.operating_class = OPERATING_CLASS_24G_20MHZ;
+        selection_event.csa_count       = 5;
+        m_task_pool.push_event(
+            database.get_dynamic_channel_selection_r2_task_id(),
+            dynamic_channel_selection_r2_task::eEvent::TRIGGER_ON_DEMAND_CHANNEL_SELECTION,
+            &selection_event);
+    };
+
+    if (ruid != gateway_radio) {
+        if (database.get_radio_parent_agent(ruid) != gateway->al_mac) {
+            align(ruid);
+        }
+        return;
+    }
+    for (const auto &agent : database.get_all_connected_agents()) {
+        if (agent == gateway) {
+            continue;
+        }
+        for (const auto &radio : agent->radios) {
+            if (is_24g(radio.first)) {
+                align(radio.first);
+            }
+        }
+    }
+}
+
+void Controller::check_24g_channels()
+{
+    auto now = std::chrono::steady_clock::now();
+    if (!database.config.follow_controller_24g_channel || now < m_24g_next_check) {
+        return;
+    }
+    m_24g_next_check = now + std::chrono::minutes(1);
+
+    for (const auto &agent : database.get_all_connected_agents()) {
+        if (!agent->is_gateway) {
+            continue;
+        }
+        for (const auto &radio : agent->radios) {
+            if (radio.second->wifi_channel.get_freq_type() == beerocks::eFreqType::FREQ_24G) {
+                // From the controller's own radio, all the agents are checked.
+                align_24g_channel(radio.first);
+                return;
+            }
+        }
+        return;
+    }
 }
 
 bool Controller::handle_cmdu_1905_higher_layer_data_message(const sMacAddr &src_mac,

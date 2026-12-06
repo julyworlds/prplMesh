@@ -1082,6 +1082,15 @@ bool cfg_get_legacy_client_steering(bool &enable)
     return ok;
 }
 
+bool cfg_get_follow_controller_24g_channel(bool &enable)
+{
+    int value = 1;
+    bool ok =
+        cfg_get_prplmesh_param_int_default("follow_controller_24g_channel", &value, 1) == RETURN_OK;
+    enable = value == 1;
+    return ok;
+}
+
 bool cfg_get_roaming_24g_margin(int &margin_db)
 {
     return cfg_get_prplmesh_param_int_default("roaming_24g_margin_db", &margin_db, 6) ==

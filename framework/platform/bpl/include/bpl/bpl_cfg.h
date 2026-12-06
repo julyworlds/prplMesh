@@ -1390,6 +1390,16 @@ bool cfg_get_agent_steering(int &mode, int &threshold_dbm);
 bool cfg_get_legacy_client_steering(bool &enable);
 
 /**
+ * @brief Whether the 2.4 GHz radios of the agents are kept on the channel of
+ * the controller's own 2.4 GHz radio, at 20 MHz ("follow_controller_24g_channel",
+ * default on).
+ *
+ * Access points of one mesh on overlapping 2.4 GHz channels interfere without
+ * sharing the air; on the same channel they take turns.
+ */
+bool cfg_get_follow_controller_24g_channel(bool &enable);
+
+/**
  * @brief Extra margin of the 2.4 GHz roaming thresholds (dB).
  *
  * A 2.4 GHz client is evaluated this much later than one on 5 GHz at the

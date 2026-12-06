@@ -262,6 +262,8 @@ public:
         unsigned int rcpi_steering_threshold;
         // Clients without 802.11v may be moved by disconnecting them.
         bool legacy_client_steering = false;
+        // Keep the agents' 2.4 GHz radios on the controller's 2.4 GHz channel, at 20 MHz.
+        bool follow_controller_24g_channel = true;
         /** Extra margin of the 2.4 GHz roaming thresholds (dB). */
         int roaming_24g_margin_db = 6;
         /** The roaming threshold is the mesh link signal plus this % of it. */

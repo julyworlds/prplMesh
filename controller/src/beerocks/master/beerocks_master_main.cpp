@@ -559,6 +559,8 @@ static void fill_master_config(son::db::sDbMasterConfig &master_conf,
     }
 
     beerocks::bpl::cfg_get_legacy_client_steering(master_conf.legacy_client_steering);
+    beerocks::bpl::cfg_get_follow_controller_24g_channel(
+        master_conf.follow_controller_24g_channel);
     beerocks::bpl::cfg_get_roaming_24g_margin(master_conf.roaming_24g_margin_db);
     beerocks::bpl::cfg_get_roaming_scan_links(master_conf.roaming_scan_links);
     beerocks::bpl::cfg_get_roaming_threshold_above_link(

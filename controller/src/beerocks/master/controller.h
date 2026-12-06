@@ -348,6 +348,14 @@ private:
 
     /** Last stored-results request to each radio. */
     std::unordered_map<sMacAddr, std::chrono::steady_clock::time_point> m_scan_links_requested;
+    /** Agent radios asked to move to the controller's 2.4 GHz channel. */
+    struct s24gAlignRequest {
+        std::chrono::steady_clock::time_point last;
+        /** Requests since the radio last stayed on the channel. */
+        unsigned attempts = 0;
+    };
+    std::unordered_map<sMacAddr, s24gAlignRequest> m_24g_align_requested;
+    std::chrono::steady_clock::time_point m_24g_next_check;
     /** Agents whose stored-results report is still awaited (not the DCS task's). */
     std::unordered_set<sMacAddr> m_scan_links_pending;
     /** Next time the mesh links are looked at. */
@@ -447,6 +455,25 @@ private:
                                               ieee1905_1::CmduMessageRx &cmdu_rx);
     bool handle_cmdu_1905_operating_channel_report(const sMacAddr &src_mac,
                                                    ieee1905_1::CmduMessageRx &cmdu_rx);
+
+    /**
+     * @brief Keep the agents' 2.4 GHz radios on the channel of the controller's own
+     * 2.4 GHz radio, at 20 MHz (follow_controller_24g_channel).
+     *
+     * Called when a radio reports its operating channel: a 2.4 GHz radio of another
+     * agent elsewhere is asked to move; when the controller's own radio moved, all
+     * of them are.
+     *
+     * @param ruid Radio that reported its channel.
+     */
+    void align_24g_channel(const sMacAddr &ruid);
+
+    /**
+     * @brief Check every minute that the agents' 2.4 GHz radios are still on the
+     * controller's channel: an agent that moved back by itself while it couldn't be
+     * asked again yet is asked once the retry interval passed.
+     */
+    void check_24g_channels();
     bool handle_cmdu_1905_ack_message(const sMacAddr &src_mac, ieee1905_1::CmduMessageRx &cmdu_rx);
     bool handle_cmdu_1905_higher_layer_data_message(const sMacAddr &src_mac,
                                                     ieee1905_1::CmduMessageRx &cmdu_rx);
