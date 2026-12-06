@@ -1126,13 +1126,12 @@ bool dynamic_channel_selection_r2_task::send_selection_requests()
             const auto reported_preference = iter.first.second;
             const auto &channel_set        = iter.second;
 
-            // If reported preference is In-Operable send it as is, but if it is higher return it as lowest
-            // This is so the radio will pick our On-Demand channel all the time
+            // Every other channel is sent as non-operable: some agents (TP-Link) treat
+            // the lowest preference as allowed and pick a channel of their own, even
+            // in another operating class.
+            (void)reported_preference;
             const auto preference =
-                (reported_preference ==
-                 (uint8_t)beerocks::eChannelPreferenceRankingConsts::NON_OPERABLE)
-                    ? (uint8_t)beerocks::eChannelPreferenceRankingConsts::NON_OPERABLE
-                    : (uint8_t)beerocks::eChannelPreferenceRankingConsts::LOWEST;
+                (uint8_t)beerocks::eChannelPreferenceRankingConsts::NON_OPERABLE;
 
             // Create a new channel list without the requested channel
             // Channels that are not on the preference report will be considered as "most preferred".
