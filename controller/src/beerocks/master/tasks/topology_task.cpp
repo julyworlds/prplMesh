@@ -40,6 +40,39 @@ using namespace beerocks;
 using namespace net;
 using namespace son;
 
+namespace {
+
+/**
+ * @brief The agent's radio that hosts its wireless backhaul station.
+ *
+ * Found by the backhaul station MAC the agent reports in its Backhaul STA
+ * Radio Capabilities. When it didn't report it (or not yet), the agent's
+ * radio on the band of the parent BSS.
+ */
+std::shared_ptr<Agent::sRadio> find_backhaul_radio(db &database, Agent &agent,
+                                                   const sMacAddr &bsta_mac,
+                                                   const sMacAddr &parent_bssid)
+{
+    for (const auto &radio : agent.radios) {
+        if (radio.second && radio.second->backhaul_station_mac == bsta_mac) {
+            return radio.second;
+        }
+    }
+    auto parent_radio = database.get_radio_by_bssid(parent_bssid);
+    if (!parent_radio) {
+        return {};
+    }
+    auto parent_band = parent_radio->wifi_channel.get_freq_type();
+    for (const auto &radio : agent.radios) {
+        if (radio.second && radio.second->wifi_channel.get_freq_type() == parent_band) {
+            return radio.second;
+        }
+    }
+    return {};
+}
+
+} // namespace
+
 topology_task::topology_task(db &database_, ieee1905_1::CmduMessageTx &cmdu_tx_, task_pool &tasks_)
     : task("topology_task"), database(database_), cmdu_tx(cmdu_tx_), tasks(tasks_)
 {
@@ -254,8 +287,10 @@ bool topology_task::handle_topology_response(const sMacAddr &src_mac,
                 // Set backhaul interface
                 agent->backhaul.backhaul_interface = iface_mac;
                 agent->backhaul.parent_interface   = media_info->network_membership;
-                agent->backhaul.wireless_backhaul_radio =
-                    database.get_radio_by_backhaul_cap(media_info->network_membership);
+                // The agent's own radio hosting the backhaul station, not
+                // the parent's BSS (which is no backhaul station of anyone).
+                agent->backhaul.wireless_backhaul_radio = find_backhaul_radio(
+                    database, *agent, iface_mac, media_info->network_membership);
             }
         }
     }
@@ -290,7 +325,7 @@ bool topology_task::handle_topology_response(const sMacAddr &src_mac,
             agent->backhaul.backhaul_interface      = iface_mac;
             agent->backhaul.parent_interface        = parent_bss->bssid;
             agent->backhaul.wireless_backhaul_radio =
-                database.get_radio_by_backhaul_cap(parent_bss->bssid);
+                find_backhaul_radio(database, *agent, iface_mac, parent_bss->bssid);
             // BML reports the backhaul through parent_mac (a wired placeholder
             // station for agents that joined without the prplMesh handshake).
             agent->parent_mac = iface_mac;
