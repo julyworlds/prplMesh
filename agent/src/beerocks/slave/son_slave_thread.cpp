@@ -1406,7 +1406,16 @@ bool slave_thread::handle_cmdu_control_message(int fd,
         }
 
         auto db = AgentDB::get();
-        if (request_in->params().cross && (request_in->params().ipv4.oct[0] == 0) &&
+#ifdef BWL_TYPE_NL80211
+        // The nl80211 backhaul station can't measure other stations (its
+        // measurement never answers, which leaves the backhaul manager busy
+        // for good): the access point measures them, as on a wired backhaul.
+        constexpr bool bsta_measures = false;
+#else
+        constexpr bool bsta_measures = true;
+#endif
+        if (bsta_measures && request_in->params().cross &&
+            (request_in->params().ipv4.oct[0] == 0) &&
             db->backhaul.connection_type == AgentDB::sBackhaul::eConnectionType::Wireless) {
             auto request_out = message_com::create_vs_message<
                 beerocks_message::cACTION_BACKHAUL_CLIENT_RX_RSSI_MEASUREMENT_REQUEST>(
