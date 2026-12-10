@@ -452,7 +452,13 @@ bool bpl_cfg_persist_wifi_configuration(
         if (!uci_get_section("wireless", "wifi-iface", name, options)) {
             continue;
         }
-        sections.push_back({name, {options.begin(), options.end()}});
+        wifi_persist::sSection section{name, {options.begin(), options.end()}, {}};
+        std::vector<std::string> bss_options;
+        if (uci_get_list("wireless", name, wifi_persist::BSS_OPTIONS_LIST, bss_options) &&
+            !bss_options.empty()) {
+            section.lists[wifi_persist::BSS_OPTIONS_LIST] = bss_options;
+        }
+        sections.push_back(std::move(section));
     }
 
     std::vector<wifi_persist::sBss> networks;
@@ -491,6 +497,19 @@ bool bpl_cfg_persist_wifi_configuration(
         }
         LOG(INFO) << "Wireless section " << section.first << ": " << options.size()
                   << " option(s) updated from the controller's configuration";
+    }
+    for (const auto &section : plan.append) {
+        for (const auto &list : section.second) {
+            for (const auto &value : list.second) {
+                if (!uci_add_list("wireless", section.first, list.first, value, false)) {
+                    LOG(ERROR) << "Failed to add " << value << " to wireless section "
+                               << section.first;
+                    return false;
+                }
+                LOG(INFO) << "Wireless section " << section.first << ": " << list.first
+                          << " += " << value;
+            }
+        }
     }
     if (!uci_commit_changes("wireless")) {
         LOG(ERROR) << "Failed to commit the wireless configuration";

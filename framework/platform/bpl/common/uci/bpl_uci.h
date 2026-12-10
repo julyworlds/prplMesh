@@ -100,6 +100,31 @@ bool uci_get_section(const std::string &package_name, const std::string &section
                      const std::string &section_name, OptionsUnorderedMap &options);
 
 /**
+ * @brief Get the values of a list option (a plain option gives its one value).
+ *
+ * @param[in] package_name name of the requested configuration file.
+ * @param[in] section_name name of the requested section.
+ * @param[in] option_name name of the list option.
+ * @param[out] values the values, empty when the option is not set.
+ * @return true on success (also when the option is not set), false otherwise.
+ */
+bool uci_get_list(const std::string &package_name, const std::string &section_name,
+                  const std::string &option_name, std::vector<std::string> &values);
+
+/**
+ * @brief Append a value to a list option (a plain option becomes a list).
+ *
+ * @param[in] package_name name of the requested configuration file.
+ * @param[in] section_name name of the requested section.
+ * @param[in] option_name name of the list option.
+ * @param[in] value the value to append.
+ * @param[in] commit_changes to show immediate intention to commit.
+ * @return true on success, false otherwise.
+ */
+bool uci_add_list(const std::string &package_name, const std::string &section_name,
+                  const std::string &option_name, const std::string &value, bool commit_changes);
+
+/**
  * @brief Get type of section by name.
  * 
  * @param[in] package_name name of the requested configuration file.

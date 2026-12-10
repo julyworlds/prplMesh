@@ -328,6 +328,81 @@ bool uci_get_section(const std::string &package_name, const std::string &section
     return true;
 }
 
+bool uci_get_list(const std::string &package_name, const std::string &section_name,
+                  const std::string &option_name, std::vector<std::string> &values)
+{
+    values.clear();
+
+    auto ctx = alloc_context();
+    if (!ctx) {
+        return false;
+    }
+
+    char opt_path[MAX_UCI_BUF_LEN] = {0};
+    if (snprintf(opt_path, MAX_UCI_BUF_LEN, option_path, package_name.c_str(),
+                 section_name.c_str(), option_name.c_str()) <= 0) {
+        LOG(ERROR) << "Failed to compose path";
+        return false;
+    }
+
+    uci_ptr opt_ptr;
+    if (uci_lookup_ptr(ctx.get(), &opt_ptr, opt_path, true) != UCI_OK || !opt_ptr.s) {
+        LOG(ERROR) << "UCI failed to lookup ptr for path: " << opt_path << std::endl
+                   << uci_get_error(ctx.get());
+        return false;
+    }
+    if (!opt_ptr.o) {
+        return true; // not set
+    }
+
+    if (opt_ptr.o->type == UCI_TYPE_STRING) {
+        values.push_back(opt_ptr.o->v.string);
+    } else if (opt_ptr.o->type == UCI_TYPE_LIST) {
+        uci_element *elm = nullptr;
+        uci_foreach_element(&opt_ptr.o->v.list, elm) { values.push_back(elm->name); }
+    }
+    return true;
+}
+
+bool uci_add_list(const std::string &package_name, const std::string &section_name,
+                  const std::string &option_name, const std::string &value, bool commit_changes)
+{
+    auto ctx = alloc_context();
+    if (!ctx) {
+        return false;
+    }
+
+    char opt_path[MAX_UCI_BUF_LEN] = {0};
+    if (snprintf(opt_path, MAX_UCI_BUF_LEN, option_path, package_name.c_str(),
+                 section_name.c_str(), option_name.c_str()) <= 0) {
+        LOG(ERROR) << "Failed to compose path";
+        return false;
+    }
+
+    uci_ptr opt_ptr;
+    if (uci_lookup_ptr(ctx.get(), &opt_ptr, opt_path, true) != UCI_OK || !opt_ptr.s) {
+        LOG(ERROR) << "UCI failed to lookup ptr for path: " << opt_path << std::endl
+                   << uci_get_error(ctx.get());
+        return false;
+    }
+    opt_ptr.value = value.c_str();
+
+    if (::uci_add_list(ctx.get(), &opt_ptr) != UCI_OK) {
+        LOG(ERROR) << "Failed to add " << value << " to " << opt_path << std::endl
+                   << uci_get_error(ctx.get());
+        return false;
+    }
+    if (uci_save(ctx.get(), opt_ptr.p) != UCI_OK) {
+        LOG(ERROR) << "Failed to save changes!" << std::endl << uci_get_error(ctx.get());
+        return false;
+    }
+
+    if (commit_changes) {
+        return uci_commit_changes(package_name);
+    }
+    return true;
+}
+
 bool uci_get_section_type(const std::string &package_name, const std::string &section_name,
                           std::string &section_type)
 {

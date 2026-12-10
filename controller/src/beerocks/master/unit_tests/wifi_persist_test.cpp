@@ -78,8 +78,26 @@ std::vector<sSection> apply(std::vector<sSection> sections, const sPlan &p)
             }
         }
     }
+    for (auto &section : sections) {
+        auto it = p.append.find(section.name);
+        if (it == p.append.end()) {
+            continue;
+        }
+        for (const auto &list : it->second) {
+            auto &values = section.lists[list.first];
+            // A plain option becomes the first value of the list.
+            auto plain = section.options.find(list.first);
+            if (plain != section.options.end()) {
+                values.insert(values.begin(), plain->second);
+                section.options.erase(plain);
+            }
+            values.insert(values.end(), list.second.begin(), list.second.end());
+        }
+    }
     return sections;
 }
+
+const std::vector<std::string> NOTIFY = {"notify_mgmt_frames=1"};
 
 const sSection &find(const std::vector<sSection> &sections, const std::string &name)
 {
@@ -243,6 +261,59 @@ TEST(wifi_persist, new_section_names_do_not_clash)
     auto p = plan("radio1", sections, {fronthaul("Mesh-5G"), backhaul()}, "lan");
     ASSERT_EQ(p.add.size(), 1u);
     EXPECT_EQ(p.add[0], "pm_radio1_1");
+}
+
+TEST(wifi_persist, networks_notify_the_management_frames)
+{
+    // Without them the agent can't read the capabilities (802.11k/v...) of
+    // the stations associating while it runs.
+    std::vector<sSection> sections = {placeholder("radio1")};
+    auto after = apply(sections, plan("radio1", sections, {fronthaul("Mesh-5G"), backhaul()}, "lan"));
+    EXPECT_EQ(find(after, "pm_radio1_ap").lists.at("hostapd_bss_options"), NOTIFY);
+    EXPECT_EQ(find(after, "pm_radio1_0").lists.at("hostapd_bss_options"), NOTIFY);
+}
+
+TEST(wifi_persist, other_hostapd_options_are_kept)
+{
+    auto section = placeholder("radio1");
+    section.lists["hostapd_bss_options"] = {"multi_ap_profile=2"};
+    std::vector<sSection> sections = {section};
+    auto p = plan("radio1", sections, {fronthaul("Mesh-5G")}, "lan");
+    EXPECT_EQ(p.set.at("pm_radio1_ap").count("hostapd_bss_options"), 0u);
+    auto after = apply(sections, p);
+    std::vector<std::string> want = {"multi_ap_profile=2", "notify_mgmt_frames=1"};
+    EXPECT_EQ(find(after, "pm_radio1_ap").lists.at("hostapd_bss_options"), want);
+}
+
+TEST(wifi_persist, notifications_already_set_change_nothing)
+{
+    // As a list, as a plain option, or set to another value by the user.
+    for (const auto &value : {"notify_mgmt_frames=1", "notify_mgmt_frames=0"}) {
+        auto as_list = placeholder("radio1");
+        as_list.lists["hostapd_bss_options"] = {"multi_ap_profile=2", value};
+        auto as_option = placeholder("radio1");
+        as_option.options["hostapd_bss_options"] = value;
+        for (const auto &section : {as_list, as_option}) {
+            std::vector<sSection> sections = {section};
+            auto first = plan("radio1", sections, {fronthaul("Mesh-5G")}, "lan");
+            EXPECT_TRUE(first.append.empty()) << value;
+            auto again = plan("radio1", apply(sections, first), {fronthaul("Mesh-5G")}, "lan");
+            EXPECT_FALSE(again.changed()) << value;
+        }
+    }
+}
+
+TEST(wifi_persist, unused_networks_get_no_notifications)
+{
+    sSection guest = {"guest",
+                      {{"device", "radio1"}, {"mode", "ap"}, {"ssid", "Guest"}, {"encryption", "psk2"}}};
+    std::vector<sSection> sections = {placeholder("radio1"), guest};
+    auto p = plan("radio1", sections, {fronthaul("Mesh-5G")}, "lan");
+    EXPECT_EQ(p.append.count("guest"), 0u);
+
+    sBss teardown;
+    teardown.teardown = true;
+    EXPECT_TRUE(plan("radio1", sections, {teardown}, "lan").append.empty());
 }
 
 TEST(wifi_persist_encryption, wsc_types_to_uci)

@@ -37,6 +37,23 @@ bool is_ap_of(const sSection &section, const std::string &device)
 
 bool is_managed(const sSection &section) { return option(section, MANAGED_OPTION) == "1"; }
 
+/** Whether a section's hostapd_bss_options set the key of "key=value". */
+bool has_bss_option(const sSection &section, const std::string &setting)
+{
+    auto key        = setting.substr(0, setting.find('=') + 1);
+    auto sets_key   = [&](const std::string &value) { return value.compare(0, key.size(), key) == 0; };
+    auto list       = section.lists.find(BSS_OPTIONS_LIST);
+    if (list != section.lists.end() &&
+        std::any_of(list->second.begin(), list->second.end(), sets_key)) {
+        return true;
+    }
+    // A single value may also be written as a plain option.
+    return sets_key(option(section, BSS_OPTIONS_LIST));
+}
+
+/** Lets hostapd hand the (re)association requests to the agent. */
+constexpr char NOTIFY_MGMT_FRAMES[] = "notify_mgmt_frames=1";
+
 } // namespace
 
 std::string uci_encryption(uint16_t auth, uint16_t encryption)
@@ -180,6 +197,11 @@ sPlan plan(const std::string &device, const std::vector<sSection> &sections,
             want["wps_pushbutton"]         = onboarding ? "1" : "";
         }
         desire(name, want);
+
+        auto existing = by_name.find(name);
+        if (existing == by_name.end() || !has_bss_option(*existing->second, NOTIFY_MGMT_FRAMES)) {
+            result.append[name][BSS_OPTIONS_LIST].push_back(NOTIFY_MGMT_FRAMES);
+        }
     }
 
     // Managed sections no network went to: disabled (kept for next time).

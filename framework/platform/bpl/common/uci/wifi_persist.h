@@ -37,10 +37,11 @@ struct sBss {
     bool teardown       = false;
 };
 
-/** A wifi-iface section (options as UCI strings). */
+/** A wifi-iface section (options as UCI strings, list options as their values). */
 struct sSection {
     std::string name;
     std::map<std::string, std::string> options;
+    std::map<std::string, std::vector<std::string>> lists;
 };
 
 /** Changes to the wireless configuration. */
@@ -49,9 +50,14 @@ struct sPlan {
     std::vector<std::string> add;
     /** Options to set per section; an empty value removes the option. */
     std::map<std::string, std::map<std::string, std::string>> set;
+    /** Values to append per section to list options (e.g. hostapd_bss_options). */
+    std::map<std::string, std::map<std::string, std::vector<std::string>>> append;
     /** Whether anything changes. */
-    bool changed() const { return !add.empty() || !set.empty(); }
+    bool changed() const { return !add.empty() || !set.empty() || !append.empty(); }
 };
+
+/** List option with the extra hostapd settings of a network. */
+constexpr const char *BSS_OPTIONS_LIST = "hostapd_bss_options";
 
 /** Option marking the sections prplMesh manages. */
 constexpr const char *MANAGED_OPTION = "prplmesh";
@@ -65,7 +71,9 @@ std::string uci_encryption(uint16_t auth, uint16_t encryption);
  * Each network goes to the AP section of the radio with the same SSID, else
  * to a section prplMesh manages, else to a new one ("pm_<device>_<n>").
  * Managed sections left over are disabled; the user's other networks are
- * never touched. Fronthaul networks get 802.11k/v, and when a backhaul
+ * never touched. Every network gets management frame notifications, which
+ * the agent needs to read the capabilities (802.11k/v...) of the stations
+ * associating to it. Fronthaul networks get 802.11k/v, and when a backhaul
  * network is configured, its credentials and WPS so the extender can onboard
  * further extenders. Only real changes end up in the plan.
  *
