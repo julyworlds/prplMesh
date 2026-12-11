@@ -1067,6 +1067,12 @@ public:
     bool set_sta_ipv4(const std::string &mac, const std::string &ipv4);
     std::string get_sta_ipv4(const std::string &mac);
 
+    /**
+     * @brief IPv4 address to reach a station at: the one agents reported,
+     * else the one of its DHCP lease, else 0.0.0.0.
+     */
+    std::string get_sta_reachable_ipv4(const sMacAddr &mac);
+
     bool set_agent_manufacturer(prplmesh::controller::db::Agent &agent,
                                 const std::string &manufacturer);
 

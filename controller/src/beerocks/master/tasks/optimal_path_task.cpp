@@ -2031,8 +2031,12 @@ void optimal_path_task::send_rssi_measurement_request(const sMacAddr &agent_mac,
         LOG(WARNING) << "empty wifi channel of " << radio_wifi_channel << " in DB";
     }
 
+    // The candidate listens to the station's frames: with its IP address it
+    // can make it answer (ARP) when it is idle.
+    const auto client_ip = database.get_sta_reachable_ipv4(tlvf::mac_from_string(client_mac));
+
     request->params().mac                    = tlvf::mac_from_string(client_mac);
-    request->params().ipv4                   = network_utils::ipv4_from_string("0.0.0.0");
+    request->params().ipv4                   = network_utils::ipv4_from_string(client_ip);
     request->params().cross                  = 1;
     request->params().channel                = channel;
     request->params().bandwidth              = radio_wifi_channel.get_bandwidth();

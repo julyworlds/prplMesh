@@ -38,11 +38,14 @@ add_executable(roaming_policy_test
     ${CMAKE_CURRENT_LIST_DIR}/hostapd_sta_flags_test.cpp
     ${CMAKE_CURRENT_LIST_DIR}/radiotap_signal_test.cpp
     ${CMAKE_CURRENT_LIST_DIR}/capture_policy_test.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/arp_request_test.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/dnsmasq_leases_test.cpp
     ${CMAKE_CURRENT_LIST_DIR}/../../../../../framework/platform/bpl/common/uci/wifi_persist.cpp
     ${CMAKE_CURRENT_LIST_DIR}/../roaming_policy.cpp
 )
 target_include_directories(roaming_policy_test PRIVATE ${CMAKE_CURRENT_LIST_DIR}/..
     ${CMAKE_CURRENT_LIST_DIR}/../../../../../common/beerocks/bwl/nl80211
-    ${CMAKE_CURRENT_LIST_DIR}/../../../../../framework/platform/bpl/common/uci)
+    ${CMAKE_CURRENT_LIST_DIR}/../../../../../framework/platform/bpl/common/uci
+    ${CMAKE_CURRENT_LIST_DIR}/../../../../../framework/platform/bpl/dhcp/uci)
 target_link_libraries(roaming_policy_test gtest_main)
 add_test(NAME roaming_policy_test COMMAND $<TARGET_FILE:roaming_policy_test>)

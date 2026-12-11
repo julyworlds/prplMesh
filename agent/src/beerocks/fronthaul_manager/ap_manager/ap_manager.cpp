@@ -1854,6 +1854,8 @@ void ApManager::handle_cmdu(ieee1905_1::CmduMessageRx &cmdu_rx)
                 << sta_mac;
 
             auto bandwidth = (beerocks::eWiFiBandwidth)request->params().bandwidth;
+            ap_wlan_hal->set_unassoc_rssi_measurement_ipv4(
+                net::network_utils::ipv4_to_string(request->params().ipv4));
             if (ap_wlan_hal->sta_unassoc_rssi_measurement(
                     sta_mac, request->params().channel, bandwidth,
                     request->params().vht_center_frequency, request->params().measurement_delay,

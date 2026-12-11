@@ -62,6 +62,12 @@ public:
 
     std::string dm_path; /**< data model path */
     std::string ipv4;
+    /**
+     * IPv4 address of the station's DHCP lease. Kept apart from ipv4, which
+     * agents report and which selects how the station is measured: it only
+     * lets candidates make the station transmit while they listen to it.
+     */
+    std::string lease_ipv4;
     std::string ipv6;
     int8_t vap_id              = beerocks::IFACE_ID_INVALID;
     beerocks::eNodeState state = beerocks::STATE_DISCONNECTED;

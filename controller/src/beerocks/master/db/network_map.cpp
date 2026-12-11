@@ -338,7 +338,7 @@ std::ptrdiff_t network_map::fill_bml_station_data(db &database, std::shared_ptr<
 
     node->rx_rssi = database.get_sta_load_rx_rssi(tlvf::mac_to_string(station->mac));
 
-    network_utils::ipv4_from_string(node->ip_v4, station->ipv4);
+    network_utils::ipv4_from_string(node->ip_v4, database.get_sta_reachable_ipv4(station->mac));
     string_utils::copy_string(node->name, station->name.c_str(), sizeof(node->name));
 
     return node_len;

@@ -15,6 +15,13 @@ extern "C" {
 #include <libubus.h>
 }
 
+#include "../../common/uci/bpl_uci.h"
+#include "dnsmasq_leases.h"
+
+#include <tlvf/tlvftypes.h>
+
+#include <chrono>
+#include <fstream>
 #include <string.h>
 
 //////////////////////////////////////////////////////////////////////////////
@@ -163,11 +170,47 @@ int dhcp_mon_stop()
     return 0;
 }
 
-bool dhcp_manual_procedure_init() { return false; }
+// The leases are read from the lease file of dnsmasq, the DHCP server of
+// OpenWrt (DHCPv6 is served by odhcpd: no IPv6 leases).
+
+static std::string dnsmasq_lease_file()
+{
+    std::vector<std::string> sections;
+    if (uci_get_all_sections("dhcp", "dnsmasq", sections)) {
+        for (const auto &section : sections) {
+            std::string file;
+            if (uci_get_option("dhcp", "dnsmasq", section, "leasefile", file) && !file.empty()) {
+                return file;
+            }
+        }
+    }
+    return DNSMASQ_LEASE_FILE;
+}
+
+bool dhcp_manual_procedure_init() { return true; }
 
 bool dhcp_manual_procedure_destroy() { return true; }
 
-bool dhcp_get_leases(leases_pair_t &leases_map) { return false; }
+bool dhcp_get_leases(leases_pair_t &leases_map)
+{
+    leases_map.first.clear();
+    leases_map.second.clear();
+
+    std::ifstream file(dnsmasq_lease_file());
+    if (!file) {
+        return true; // no DHCP server here (yet): no leases
+    }
+
+    auto now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+    for (const auto &lease : parse_dnsmasq_leases(file)) {
+        sIPv4Lease entry(lease.ip, lease.host_name);
+        if (lease.expiry > now) {
+            entry.validity = std::chrono::seconds(lease.expiry - now);
+        }
+        leases_map.first[tlvf::mac_from_string(lease.mac)] = entry;
+    }
+    return true;
+}
 
 } // namespace bpl
 } // namespace beerocks

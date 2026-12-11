@@ -66,6 +66,10 @@ public:
     virtual bool sta_unassoc_rssi_measurement(const std::string &mac, int chan,
                                               beerocks::eWiFiBandwidth bw, int vht_center_frequency,
                                               int delay, int window_size) override;
+    virtual void set_unassoc_rssi_measurement_ipv4(const std::string &ipv4) override
+    {
+        m_unassoc_ipv4 = ipv4;
+    }
     virtual bool sta_softblock_add(const std::string &vap_name, const std::string &client_mac,
                                    uint8_t reject_error_code, uint8_t probe_snr_threshold_hi,
                                    uint8_t probe_snr_threshold_lo,
@@ -163,6 +167,8 @@ private:
     /** Measures a station without recent probe requests from its frames. */
     std::thread m_capture_thread;
     std::atomic<bool> m_capture_busy{false};
+    // IPv4 address of the station of the next unassociated measurement.
+    std::string m_unassoc_ipv4;
     CapturePolicy m_capture_policy;
     /** Pushes the response to an unassociated station measurement. */
     void push_unassoc_rssi(const sMacAddr &mac, int dbm, int samples);

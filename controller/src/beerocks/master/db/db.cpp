@@ -824,6 +824,20 @@ std::string db::get_sta_ipv4(const std::string &mac)
     return pSta->ipv4;
 }
 
+std::string db::get_sta_reachable_ipv4(const sMacAddr &mac)
+{
+    auto pSta = get_station(mac);
+    if (!pSta) {
+        return "0.0.0.0";
+    }
+    for (const auto &ip : {pSta->ipv4, pSta->lease_ipv4}) {
+        if (!ip.empty() && ip != "0.0.0.0") {
+            return ip;
+        }
+    }
+    return "0.0.0.0";
+}
+
 bool db::set_agent_manufacturer(prplmesh::controller::db::Agent &agent,
                                 const std::string &manufacturer)
 {
@@ -8569,9 +8583,10 @@ bool db::set_sta_dhcp_v4_lease(const sMacAddr &sta_mac, const std::string &host_
         return false;
     }
 
-    // Update node attributes.
-    pSta->ipv4 = ipv4_address;
-    pSta->name = host_name;
+    // Update node attributes. Not ipv4: it selects how the station is
+    // measured (see Station::lease_ipv4).
+    pSta->lease_ipv4 = ipv4_address;
+    pSta->name       = host_name;
 
     // Device.WiFi.DataElements.Network.Device.{i}.Radio.{i}.BSS.{i}.STA.{i}.
     if (pSta->dm_path.empty()) {

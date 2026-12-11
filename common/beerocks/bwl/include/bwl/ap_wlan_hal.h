@@ -306,6 +306,15 @@ public:
                                               int delay, int window_size) = 0;
 
     /**
+     * @brief Set the IPv4 address of the station of the next
+     * sta_unassoc_rssi_measurement(), "0.0.0.0" when unknown.
+     *
+     * A HAL measuring by listening to the station's frames can use it to make
+     * an idle station answer. Others ignore it.
+     */
+    virtual void set_unassoc_rssi_measurement_ipv4(const std::string &ipv4) { (void)ipv4; }
+
+    /**
      * @brief Add a station to softblock list
      * 
      * @param [in] vap_name The of the vap

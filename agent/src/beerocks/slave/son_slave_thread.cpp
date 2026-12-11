@@ -1411,8 +1411,12 @@ bool slave_thread::handle_cmdu_control_message(int fd,
         // measurement never answers, which leaves the backhaul manager busy
         // for good): the access point measures them, as on a wired backhaul.
         constexpr bool bsta_measures = false;
+        // It listens to their frames, the client's IP address only lets it
+        // make an idle client answer: never a monitor (ARP) measurement.
+        constexpr bool ap_measures_cross = true;
 #else
-        constexpr bool bsta_measures = true;
+        constexpr bool bsta_measures     = true;
+        constexpr bool ap_measures_cross = false;
 #endif
         if (bsta_measures && request_in->params().cross &&
             (request_in->params().ipv4.oct[0] == 0) &&
@@ -1429,8 +1433,9 @@ bool slave_thread::handle_cmdu_control_message(int fd,
             request_out->params() = request_in->params();
             m_backhaul_manager_client->send_cmdu(cmdu_tx);
         } else if (request_in->params().cross &&
-                   (request_in->params().ipv4.oct[0] ==
-                    0)) { // unconnected client cross --> send to ap_manager
+                   (ap_measures_cross ||
+                    request_in->params().ipv4.oct[0] ==
+                        0)) { // unconnected client cross --> send to ap_manager
             auto request_out = message_com::create_vs_message<
                 beerocks_message::cACTION_APMANAGER_CLIENT_RX_RSSI_MEASUREMENT_REQUEST>(
                 cmdu_tx, beerocks_header->id());

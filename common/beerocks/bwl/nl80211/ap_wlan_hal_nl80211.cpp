@@ -1275,7 +1275,8 @@ bool ap_wlan_hal_nl80211::sta_unassoc_rssi_measurement(const std::string &mac, i
 
     // A station connected to another AP sends no probe requests: listen to
     // its frames instead, on the channel the radio already uses only (never
-    // switch channel), in the background, one station at a time.
+    // switch channel), in the background, one station at a time. With its IP
+    // address, an idle station is made to answer while it is listened to.
     constexpr int CAPTURE_MS = 2000;
     if (dbm == beerocks::RSSI_INVALID && chan == get_radio_info().channel &&
         !m_capture_busy.load() && m_capture_policy.start(CapturePolicy::clock::now()) &&
@@ -1285,9 +1286,10 @@ bool ap_wlan_hal_nl80211::sta_unassoc_rssi_measurement(const std::string &mac, i
         }
         const auto iface   = get_iface_name();
         const auto sta_mac = tlvf::mac_from_string(sta);
-        m_capture_thread   = std::thread([this, iface, sta_mac]() {
+        const auto sta_ip  = m_unassoc_ipv4;
+        m_capture_thread   = std::thread([this, iface, sta_mac, sta_ip]() {
             int signal = beerocks::RSSI_INVALID, frames = 0;
-            if (!monitor_capture_signal(iface, sta_mac, CAPTURE_MS, signal, frames)) {
+            if (!monitor_capture_signal(iface, sta_mac, CAPTURE_MS, signal, frames, sta_ip)) {
                 signal = beerocks::RSSI_INVALID;
             }
             LOG(INFO) << "Station " << sta_mac << ": " << frames << " frames heard in "

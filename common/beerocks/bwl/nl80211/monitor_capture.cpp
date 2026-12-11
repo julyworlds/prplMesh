@@ -7,6 +7,7 @@
  */
 
 #include "monitor_capture.h"
+#include "arp_request.h"
 #include "capture_policy.h"
 #include "radiotap_signal.h"
 
@@ -23,9 +24,12 @@
 #include <poll.h>
 #include <sys/file.h>
 #include <sys/ioctl.h>
+#include <netinet/in.h>
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstring>
 #include <fstream>
@@ -116,10 +120,95 @@ struct MonitorInterface {
     std::string name;
 };
 
+/**
+ * Sends ARP requests for a station's IP address to its MAC address through
+ * the bridge of the AP interface, so an idle station transmits while it is
+ * listened to. Inactive (send() does nothing) without the IP or the bridge.
+ */
+class ArpProd {
+public:
+    ArpProd(const std::string &ap_iface, const sMacAddr &station, const std::string &station_ipv4)
+    {
+        if (station_ipv4.empty() || station_ipv4 == "0.0.0.0" ||
+            inet_pton(AF_INET, station_ipv4.c_str(), m_target_ip) != 1) {
+            return;
+        }
+        // The bridge the AP interface is a port of, e.g. br-lan.
+        char link[256];
+        auto path = "/sys/class/net/" + ap_iface + "/master";
+        auto len  = readlink(path.c_str(), link, sizeof(link) - 1);
+        if (len <= 0) {
+            return;
+        }
+        link[len]   = '\0';
+        auto bridge = std::string(link);
+        bridge      = bridge.substr(bridge.find_last_of('/') + 1);
+
+        m_fd = socket(AF_PACKET, SOCK_RAW | SOCK_CLOEXEC, htons(ETH_P_ARP));
+        if (m_fd < 0) {
+            return;
+        }
+        ifreq ifr{};
+        std::strncpy(ifr.ifr_name, bridge.c_str(), IFNAMSIZ - 1);
+        uint8_t sender_mac[6], sender_ip[4];
+        if (ioctl(m_fd, SIOCGIFHWADDR, &ifr) < 0) {
+            close_socket();
+            return;
+        }
+        std::memcpy(sender_mac, ifr.ifr_hwaddr.sa_data, 6);
+        if (ioctl(m_fd, SIOCGIFADDR, &ifr) < 0) {
+            close_socket(); // the bridge has no IPv4 address
+            return;
+        }
+        std::memcpy(sender_ip, &reinterpret_cast<sockaddr_in *>(&ifr.ifr_addr)->sin_addr, 4);
+
+        m_frame            = arp_request_frame(sender_mac, sender_ip, station.oct, m_target_ip);
+        m_addr.sll_family  = AF_PACKET;
+        m_addr.sll_ifindex = int(if_nametoindex(bridge.c_str()));
+        m_addr.sll_halen   = 6;
+        std::memcpy(m_addr.sll_addr, station.oct, 6);
+        if (!m_addr.sll_ifindex) {
+            close_socket();
+            return;
+        }
+        LOG(DEBUG) << "Prodding " << station_ipv4 << " with ARP requests through " << bridge;
+    }
+    ~ArpProd() { close_socket(); }
+    ArpProd(const ArpProd &) = delete;
+    ArpProd &operator=(const ArpProd &) = delete;
+
+    bool active() const { return m_fd >= 0; }
+
+    void send()
+    {
+        if (active()) {
+            sendto(m_fd, m_frame.data(), m_frame.size(), MSG_DONTWAIT,
+                   reinterpret_cast<sockaddr *>(&m_addr), sizeof(m_addr));
+            m_sent++;
+        }
+    }
+    int sent() const { return m_sent; }
+
+private:
+    void close_socket()
+    {
+        if (m_fd >= 0) {
+            close(m_fd);
+            m_fd = -1;
+        }
+    }
+
+    int m_fd   = -1;
+    int m_sent = 0;
+    uint8_t m_target_ip[4]{};
+    std::array<uint8_t, ARP_REQUEST_FRAME_LEN> m_frame{};
+    sockaddr_ll m_addr{};
+};
+
 } // namespace
 
 bool monitor_capture_signal(const std::string &ap_iface, const sMacAddr &station, int duration_ms,
-                            int &dbm, int &frames)
+                            int &dbm, int &frames, const std::string &station_ipv4)
 {
     frames = 0;
 
@@ -181,18 +270,34 @@ bool monitor_capture_signal(const std::string &ap_iface, const sMacAddr &station
         return false;
     }
 
+    // An idle station may send nothing while it is listened to: with its IP
+    // address, an ARP request every PROD_INTERVAL makes it answer.
+    ArpProd prod(ap_iface, station, station_ipv4);
+    constexpr auto PROD_INTERVAL = std::chrono::milliseconds(250);
+
     using clock         = std::chrono::steady_clock;
     const auto deadline = clock::now() + std::chrono::milliseconds(duration_ms);
+    auto next_prod      = clock::now();
     long sum            = 0;
     uint8_t buffer[4096];
     while (true) {
-        auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - clock::now())
-                        .count();
+        auto now  = clock::now();
+        auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
         if (left <= 0) {
             break;
         }
+        int wait_ms = int(left);
+        if (prod.active()) {
+            if (now >= next_prod) {
+                prod.send();
+                next_prod = now + PROD_INTERVAL;
+            }
+            auto until_prod =
+                std::chrono::duration_cast<std::chrono::milliseconds>(next_prod - now).count();
+            wait_ms = std::max(1, std::min(wait_ms, int(until_prod)));
+        }
         pollfd pfd{fd, POLLIN, 0};
-        if (poll(&pfd, 1, int(left)) <= 0) {
+        if (poll(&pfd, 1, wait_ms) <= 0) {
             continue;
         }
         ssize_t len;
@@ -205,6 +310,9 @@ bool monitor_capture_signal(const std::string &ap_iface, const sMacAddr &station
         }
     }
     close(fd);
+    if (prod.active()) {
+        LOG(DEBUG) << prod.sent() << " ARP requests sent to " << station_ipv4;
+    }
 
     if (!frames) {
         return false;
