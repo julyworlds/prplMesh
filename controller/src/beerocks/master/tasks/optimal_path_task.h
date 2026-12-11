@@ -13,6 +13,10 @@
 #include "task.h"
 #include "task_pool.h"
 
+#include <map>
+#include <set>
+#include <string>
+
 #define MEAS_MAX_DELAY_ALLOWED 10
 
 namespace son {
@@ -144,6 +148,10 @@ private:
     std::set<std::string> m_std_unassoc_asked;
     /** The RSSI at the current AP came from the link metrics (no PHY rate measured). */
     bool m_rssi_from_link_metrics = false;
+    /** Downlink of each candidate from the client's beacon reports, without hysteresis. */
+    std::map<std::string, int> m_beacon_dl_rssi;
+    /** Candidates whose downlink ties the current AP's: the uplink decides. */
+    std::set<std::string> m_uplink_tiebreak_hostaps;
     int calculate_measurement_delay_count = 0;
     /** Beacon report mode for this station (son::roaming::BEACON_MODE_*). */
     uint8_t m_beacon_mode = 1;

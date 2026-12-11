@@ -12,9 +12,9 @@
 #include "agent_capabilities.h"
 
 #include <chrono>
+#include <cstdint>
 #include <map>
 #include <set>
-#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -677,6 +677,38 @@ bool mesh_threshold_update_needed(uint8_t current_rcpi, uint8_t wanted_rcpi);
  * the request. The 20 MHz class of the primary channel is always valid.
  */
 uint8_t op_class_20mhz(int channel);
+
+/**
+ * Largest difference (dB) between the signals a client reports hearing the
+ * current access point and a candidate at (beacon reports) that is a tie.
+ */
+constexpr int DOWNLINK_TIE_DB = 1;
+
+/**
+ * How much better (dB) a candidate must hear a client than its current access
+ * point to win a downlink tie.
+ */
+constexpr int UPLINK_TIEBREAK_MARGIN_DB = 6;
+
+/**
+ * Candidates whose downlink ties the current access point's (beacon reports,
+ * dBm): the client hears them about as well, so which one hears the client
+ * better (uplink) decides. A Pixel heard the router and the extender at -79
+ * dBm both, while the router heard it at -85 dBm and the extender at -76.
+ *
+ * @param current_dl The current access point's downlink.
+ * @param candidates_dl The other candidates' downlinks.
+ */
+std::set<std::string> downlink_ties(int current_dl,
+                                    const std::map<std::string, int> &candidates_dl);
+
+/**
+ * Of candidates tied on the downlink, the one hearing the client best (uplink
+ * RSSI, dBm) if at least UPLINK_TIEBREAK_MARGIN_DB better than the current
+ * access point, else none (empty). Invalid measurements (RSSI_INVALID or
+ * below -100 dBm) are ignored.
+ */
+std::string uplink_tiebreak(int current_ul, const std::map<std::string, int> &candidates_ul);
 
 inline int rcpi_to_dbm(uint8_t rcpi) { return rcpi / 2 - 110; }
 inline uint8_t dbm_to_rcpi(int dbm) { return static_cast<uint8_t>((dbm + 110) * 2); }

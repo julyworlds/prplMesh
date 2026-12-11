@@ -684,6 +684,7 @@ void optimal_path_task::work()
         }
 
         sticky_roaming_rssi = 0;
+        m_beacon_dl_rssi.clear();
 
         for (const auto &it : potential_11k_aps) {
             auto hostap = it.first;
@@ -756,6 +757,7 @@ void optimal_path_task::work()
 
                     TASK_LOG(INFO) << sta_mac << " hears " << hostap << " at " << int(dl_rssi)
                                    << " dBm (beacon report, snr " << int(dl_snr) << ")";
+                    m_beacon_dl_rssi[hostap] = dl_rssi;
                 } else {
                     int8_t rx_rssi, rx_packets;
                     if (!station->get_cross_rx_rssi(hostap, rx_rssi, rx_packets)) {
@@ -844,6 +846,7 @@ void optimal_path_task::work()
 
                     TASK_LOG(INFO) << sta_mac << " hears " << hostap << " at " << int(dl_rssi)
                                    << " dBm (beacon report, snr " << int(dl_snr) << ")";
+                    m_beacon_dl_rssi[hostap] = dl_rssi;
                 } else {
                     int8_t rx_rssi, rx_packets;
                     if (!station->get_cross_rx_rssi(hostap, rx_rssi, rx_packets)) {
@@ -912,6 +915,31 @@ void optimal_path_task::work()
             } else {
                 chosen_hostap = best_dl_rssi_hostap_2g;
                 best_dl_rssi  = best_dl_rssi_2g;
+            }
+        }
+
+        // Candidates the client hears as well as its access point: the one
+        // hearing the client clearly better wins (measured as for clients
+        // without beacon reports), not whichever was compared first.
+        auto current_dl = m_beacon_dl_rssi.find(current_hostap);
+        if (m_uplink_tiebreak_hostaps.empty() && current_dl != m_beacon_dl_rssi.end()) {
+            auto others = m_beacon_dl_rssi;
+            others.erase(current_hostap);
+            auto ties = son::roaming::downlink_ties(current_dl->second, others);
+            bool chosen_ties = chosen_hostap.empty() || chosen_hostap == current_hostap ||
+                               ties.count(chosen_hostap);
+            if (!ties.empty() && chosen_ties) {
+                m_uplink_tiebreak_hostaps = ties;
+                // Only this evaluation's measurements count.
+                station->set_cross_rx_rssi(current_hostap, beerocks::RSSI_INVALID, 0);
+                for (const auto &hostap : ties) {
+                    station->set_cross_rx_rssi(hostap, beerocks::RSSI_INVALID, 0);
+                }
+                TASK_LOG(INFO) << sta_mac << " hears " << ties.size()
+                               << " other access point(s) as well as " << current_hostap << " ("
+                               << current_dl->second << " dBm): comparing how they hear it";
+                state = FILL_POTENTIAL_AP_LIST_CROSS;
+                break;
             }
         }
 
@@ -1261,6 +1289,38 @@ void optimal_path_task::work()
         // The following log print is used by the automated testing
         // Please do NOT change
         TASK_LOG(DEBUG) << "Finished gathering cross rssi measurements";
+
+        if (!m_uplink_tiebreak_hostaps.empty()) {
+            int8_t current_ul, packets;
+            station->get_cross_rx_rssi(current_hostap, current_ul, packets);
+            std::map<std::string, int> candidates_ul;
+            for (const auto &hostap : m_uplink_tiebreak_hostaps) {
+                int8_t ul;
+                if (station->get_cross_rx_rssi(hostap, ul, packets)) {
+                    candidates_ul[hostap] = ul;
+                }
+                TASK_LOG(INFO) << hostap << " hears " << sta_mac << " at " << int(ul)
+                               << " dBm, " << current_hostap << " at " << int(current_ul)
+                               << " dBm";
+            }
+            auto winner  = son::roaming::uplink_tiebreak(current_ul, candidates_ul);
+            chosen_bssid = winner.empty() ? std::string()
+                                          : database.get_bss_by_ssid(tlvf::mac_from_string(winner),
+                                                                     current_hostap_ssid);
+            if (chosen_bssid.empty()) {
+                TASK_LOG(INFO) << "no better access point for " << sta_mac << " than "
+                               << current_hostap << " (downlink tie, no access point hears it "
+                               << son::roaming::UPLINK_TIEBREAK_MARGIN_DB << " dB better)";
+                finish();
+                break;
+            }
+            chosen_method.append("Downlink tie, better uplink at " + winner + " ");
+            TASK_LOG(INFO) << "steering " << sta_mac << " to " << chosen_bssid
+                           << ": hears it as well as " << current_hostap << ", heard "
+                           << (candidates_ul[winner] - current_ul) << " dB better";
+            state = SEND_STEER_ACTION;
+            break;
+        }
         TASK_LOG(DEBUG) << "calculating estimate hostap dl rssi/rate for sta " << sta_mac;
 
         //get sta parameters

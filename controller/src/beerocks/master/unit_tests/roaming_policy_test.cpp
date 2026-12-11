@@ -1240,3 +1240,42 @@ TEST(mesh_threshold, three_percent_above_the_link_by_default)
     l.margin_24g_db = 6;
     EXPECT_EQ(rcpi_to_dbm(mesh_threshold_rcpi(l)), -46);
 }
+
+// A client hearing two access points about as well (beacon reports) roams to
+// the one hearing it clearly better.
+
+TEST(downlink_tie, within_one_db_is_a_tie)
+{
+    auto ties = downlink_ties(-79, {{"extender", -79}, {"above", -78}, {"below", -80}});
+    EXPECT_EQ(ties, (std::set<std::string>{"extender", "above", "below"}));
+}
+
+TEST(downlink_tie, two_db_apart_is_no_tie)
+{
+    EXPECT_TRUE(downlink_ties(-79, {{"stronger", -77}, {"weaker", -81}}).empty());
+}
+
+TEST(uplink_tiebreak, clearly_better_heard_candidate_wins)
+{
+    // The router heard the phone at -85 dBm, the extender at -76.
+    EXPECT_EQ(uplink_tiebreak(-85, {{"extender", -76}}), "extender");
+}
+
+TEST(uplink_tiebreak, margin_is_needed)
+{
+    EXPECT_EQ(uplink_tiebreak(-69, {{"extender", -65}}), "");
+    EXPECT_EQ(uplink_tiebreak(-70, {{"extender", -64}}), "extender");
+    EXPECT_EQ(uplink_tiebreak(-70, {{"extender", -65}}), "");
+}
+
+TEST(uplink_tiebreak, best_heard_candidate_wins)
+{
+    EXPECT_EQ(uplink_tiebreak(-85, {{"far", -78}, {"near", -70}}), "near");
+}
+
+TEST(uplink_tiebreak, invalid_measurements_are_ignored)
+{
+    EXPECT_EQ(uplink_tiebreak(-85, {{"extender", -127}}), "");
+    EXPECT_EQ(uplink_tiebreak(-127, {{"extender", -70}}), "");
+    EXPECT_EQ(uplink_tiebreak(-85, {}), "");
+}

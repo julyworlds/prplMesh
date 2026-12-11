@@ -551,5 +551,37 @@ bool btm_quick_retry(int btm_status_code, bool already_retried)
     return !already_retried && (btm_status_code == 6 || btm_status_code == 7);
 }
 
+std::set<std::string> downlink_ties(int current_dl,
+                                    const std::map<std::string, int> &candidates_dl)
+{
+    std::set<std::string> ties;
+    for (const auto &candidate : candidates_dl) {
+        if (std::abs(candidate.second - current_dl) <= DOWNLINK_TIE_DB) {
+            ties.insert(candidate.first);
+        }
+    }
+    return ties;
+}
+
+std::string uplink_tiebreak(int current_ul, const std::map<std::string, int> &candidates_ul)
+{
+    constexpr int LOWEST_VALID_DBM = -100;
+    if (current_ul < LOWEST_VALID_DBM || current_ul >= 0) {
+        return std::string(); // nothing to compare with
+    }
+    std::string best;
+    int best_ul = current_ul + UPLINK_TIEBREAK_MARGIN_DB - 1;
+    for (const auto &candidate : candidates_ul) {
+        if (candidate.second < LOWEST_VALID_DBM || candidate.second >= 0) {
+            continue;
+        }
+        if (candidate.second > best_ul) {
+            best    = candidate.first;
+            best_ul = candidate.second;
+        }
+    }
+    return best;
+}
+
 } // namespace roaming
 } // namespace son
