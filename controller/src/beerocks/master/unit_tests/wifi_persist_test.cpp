@@ -235,6 +235,53 @@ TEST(wifi_persist, teardown_disables_the_radio_networks)
     EXPECT_EQ(find(final_, "pm_radio1_ap").options.at("disabled"), "1");
 }
 
+TEST(wifi_persist, teardown_keeps_the_radio_interface)
+{
+    // The agent attaches to radio1 through pm-radio1-ap: disabling it
+    // removes the interface, the agent never joins again and never gets
+    // the networks that would enable it.
+    std::vector<sSection> sections = {placeholder("radio1")};
+    auto after = apply(sections, plan("radio1", sections, {fronthaul("Mesh-5G"), backhaul()},
+                                      "lan", "pm-radio1-ap"));
+    sBss teardown;
+    teardown.teardown = true;
+    auto final_ = apply(after, plan("radio1", after, {teardown}, "lan", "pm-radio1-ap"));
+    EXPECT_EQ(find(final_, "pm_radio1_ap").options.count("disabled"), 0u);
+    EXPECT_EQ(find(final_, "pm_radio1_ap").options.at("ssid"), "Mesh-5G");
+    // The other networks of the radio are disabled.
+    EXPECT_EQ(find(final_, "pm_radio1_0").options.at("disabled"), "1");
+}
+
+TEST(wifi_persist, disabled_radio_interface_is_enabled_again)
+{
+    auto section                  = placeholder("radio1");
+    section.options["disabled"]   = "1";
+    std::vector<sSection> sections = {section};
+    auto final_ = apply(sections, plan("radio1", sections, {}, "lan", "pm-radio1-ap"));
+    EXPECT_EQ(find(final_, "pm_radio1_ap").options.count("disabled"), 0u);
+}
+
+TEST(wifi_persist, radio_interface_gets_the_first_network)
+{
+    // A managed section listed before the radio's does not take its place.
+    sSection other = {"pm_radio1_0",
+                      {{"device", "radio1"}, {"mode", "ap"}, {"ssid", "Old"}, {"prplmesh", "1"}}};
+    std::vector<sSection> sections = {other, placeholder("radio1")};
+    auto final_ =
+        apply(sections, plan("radio1", sections, {fronthaul("Mesh-5G")}, "lan", "pm-radio1-ap"));
+    EXPECT_EQ(find(final_, "pm_radio1_ap").options.at("ssid"), "Mesh-5G");
+    EXPECT_EQ(find(final_, "pm_radio1_0").options.at("disabled"), "1");
+}
+
+TEST(wifi_persist, radio_interface_with_its_network_changes_nothing)
+{
+    std::vector<sSection> sections = {placeholder("radio1")};
+    auto after = apply(sections, plan("radio1", sections, {fronthaul("Mesh-5G")}, "lan",
+                                      "pm-radio1-ap"));
+    EXPECT_FALSE(plan("radio1", after, {fronthaul("Mesh-5G")}, "lan", "pm-radio1-ap").changed());
+    EXPECT_FALSE(plan("radio1", after, {}, "lan", "pm-radio1-ap").changed());
+}
+
 TEST(wifi_persist, other_radios_are_untouched)
 {
     std::vector<sSection> sections = {placeholder("radio0"), placeholder("radio1")};

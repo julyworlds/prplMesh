@@ -478,7 +478,7 @@ bool bpl_cfg_persist_wifi_configuration(
         networks.push_back(bss);
     }
 
-    auto plan = wifi_persist::plan(device, sections, networks, "lan");
+    auto plan = wifi_persist::plan(device, sections, networks, "lan", hostap_iface);
     if (!plan.changed()) {
         LOG(DEBUG) << "Wireless configuration of " << device << " already up to date";
         return true;

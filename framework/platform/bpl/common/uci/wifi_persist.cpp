@@ -88,9 +88,20 @@ std::string uci_encryption(uint16_t auth, uint16_t encryption)
 }
 
 sPlan plan(const std::string &device, const std::vector<sSection> &sections,
-           const std::vector<sBss> &networks, const std::string &default_network)
+           const std::vector<sBss> &networks, const std::string &default_network,
+           const std::string &radio_ifname)
 {
     sPlan result;
+
+    // The section of the interface the agent attaches to the radio through.
+    const sSection *radio_section = nullptr;
+    for (const auto &section : sections) {
+        if (!radio_ifname.empty() && is_ap_of(section, device) &&
+            option(section, "ifname") == radio_ifname) {
+            radio_section = &section;
+            break;
+        }
+    }
 
     // The backhaul network of the radio, handed out by its fronthaul
     // networks so this extender can onboard further extenders with WPS.
@@ -140,6 +151,9 @@ sPlan plan(const std::string &device, const std::vector<sSection> &sections,
                 target = &section;
                 break;
             }
+        }
+        if (!target && radio_section && !used.count(radio_section->name)) {
+            target = radio_section;
         }
         if (!target) {
             for (const auto &section : sections) {
@@ -204,9 +218,15 @@ sPlan plan(const std::string &device, const std::vector<sSection> &sections,
         }
     }
 
-    // Managed sections no network went to: disabled (kept for next time).
+    // Managed sections no network went to: disabled (kept for next time),
+    // except the radio's: the agent couldn't attach to the radio any more.
     for (const auto &section : sections) {
-        if (is_ap_of(section, device) && is_managed(section) && !used.count(section.name)) {
+        if (!is_ap_of(section, device) || !is_managed(section) || used.count(section.name)) {
+            continue;
+        }
+        if (&section == radio_section) {
+            desire(section.name, {{"disabled", ""}});
+        } else {
             desire(section.name, {{"disabled", "1"}});
         }
     }

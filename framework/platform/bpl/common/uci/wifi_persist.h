@@ -70,8 +70,11 @@ std::string uci_encryption(uint16_t auth, uint16_t encryption);
  *
  * Each network goes to the AP section of the radio with the same SSID, else
  * to a section prplMesh manages, else to a new one ("pm_<device>_<n>").
- * Managed sections left over are disabled; the user's other networks are
- * never touched. Every network gets management frame notifications, which
+ * Managed sections left over are disabled, except the one of the radio's
+ * interface (@a radio_ifname): the agent attaches to the radio through it,
+ * and without it would never receive the networks that enable it again. It
+ * is tried first for a network, and kept (enabled) when none goes to it. The
+ * user's other networks are never touched. Every network gets management frame notifications, which
  * the agent needs to read the capabilities (802.11k/v...) of the stations
  * associating to it. Fronthaul networks get 802.11k/v, and when a backhaul
  * network is configured, its credentials and WPS so the extender can onboard
@@ -81,9 +84,12 @@ std::string uci_encryption(uint16_t auth, uint16_t encryption);
  * @param sections All wifi-iface sections, in order.
  * @param networks The networks received for this radio.
  * @param default_network Network (bridge) of new sections, e.g. "lan".
+ * @param radio_ifname Interface of the radio the agent attaches to (the
+ * prplmesh hostap_iface, e.g. "pm-radio1-ap"), empty if none.
  */
 sPlan plan(const std::string &device, const std::vector<sSection> &sections,
-           const std::vector<sBss> &networks, const std::string &default_network);
+           const std::vector<sBss> &networks, const std::string &default_network,
+           const std::string &radio_ifname = std::string());
 
 } // namespace wifi_persist
 } // namespace bpl
